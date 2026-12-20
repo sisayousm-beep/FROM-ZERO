@@ -51,6 +51,8 @@ export class Machine {
   /** Count of memory reads/writes (statistics). */
   memReads = 0;
   memWrites = 0;
+  /** Cycles spent idle inside WAIT (statistics: VM utilisation). */
+  idleCycles = 0;
   /** Called after a reset requested through the POWER port. */
   onReset: (() => void) | null = null;
 
@@ -82,6 +84,7 @@ export class Machine {
     this.vramDirty = true;
     this.memReads = 0;
     this.memWrites = 0;
+    this.idleCycles = 0;
     this.dev.reset();
   }
 

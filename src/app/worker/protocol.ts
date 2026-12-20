@@ -1,0 +1,123 @@
+/**
+ * Messages between the page and the virtual-computer worker.
+ *
+ * The worker owns the machine: it builds the system from source, runs the
+ * CPU paced to a target clock, keeps the disk in IndexedDB and sends the
+ * screen and machine state back about 60 times a second. The page only
+ * draws frames and forwards keys; it never computes anything the machine
+ * computes (see docs/ARCHITECTURE.md, "host ↔ VM interface").
+ */
+import type { CpuState, RegSnapshot } from '../../core/machine/machine';
+
+export type ToWorker =
+  | { type: 'init' }
+  | { type: 'power'; on: boolean }
+  | { type: 'reset' }
+  | { type: 'pause'; paused: boolean }
+  | { type: 'speed'; hz: number }
+  | { type: 'precise'; on: boolean }
+  | { type: 'key'; code: number }
+  | { type: 'keys'; bits: number }
+  /** Type a line into the shell as soon as it is waiting for input. */
+  | { type: 'type'; text: string }
+  /** Memory window sent with every frame; `follow` re-centres it on PC or SP. */
+  | { type: 'watch'; addr: number; count: number; follow?: 'pc' | 'sp' | null }
+  | { type: 'frames'; on: boolean }
+  | { type: 'snapshot'; id: number }
+  | { type: 'install'; id: number; path: string; words?: number[]; text?: string; run?: string }
+  | { type: 'readfile'; id: number; path: string }
+  | { type: 'listdir'; id: number; path: string }
+  | { type: 'factory'; id: number }
+  | { type: 'flush' };
+
+export interface KernelView {
+  /** Path of the user program the kernel is running ('' before the shell starts). */
+  prog: string;
+  userRunning: boolean;
+  syscalls: number;
+  programsRun: number;
+  faults: number;
+  depth: number;
+  ticks: number;
+}
+
+export interface VmStats {
+  cycles: number;
+  instret: number;
+  /** Measured over the last second of wall time. */
+  cyclesPerSec: number;
+  instrPerSec: number;
+  framesPerSec: number;
+  /** Fraction of wall time the worker spent executing the CPU. */
+  load: number;
+  /** Fraction of machine cycles that were not idle (WAIT). */
+  busy: number;
+  diskReads: number;
+  diskWrites: number;
+  keyEvents: number;
+  kbdBuffered: number;
+  tones: number;
+  timerTicks: number;
+}
+
+export interface Frame {
+  type: 'frame';
+  seq: number;
+  powered: boolean;
+  paused: boolean;
+  precise: boolean;
+  hz: number;
+  state: CpuState;
+  haltReason: string;
+  /** 80×25 text cells (only when video memory changed since the last frame). */
+  text?: Uint16Array;
+  /** 160×100 framebuffer words (only when video memory changed). */
+  fb?: Uint16Array;
+  mode: number;
+  cursor: number;
+  border: number;
+  palette: number[];
+  keys: number;
+  regs: RegSnapshot;
+  /** The two words at PC (the next instruction, for the disassembler). */
+  next: [number, number];
+  stats: VmStats;
+  kernel: KernelView;
+  watch?: { addr: number; words: Uint16Array; stamps: Uint32Array };
+}
+
+export interface ReadyInfo {
+  buildMs: number;
+  disk: 'fresh' | 'restored' | 'migrated' | 'memory';
+  diskNote: string;
+  kernelWords: number;
+  programs: { name: string; words: number; title: string; kind: string }[];
+  kernelSymbols: [string, number][];
+  programSymbols: Record<string, [string, number][]>;
+  romWords: number;
+  bootRomSymbols: [string, number][];
+}
+
+export type FromWorker =
+  | { type: 'progress'; msg: string }
+  | ({ type: 'ready' } & ReadyInfo)
+  | Frame
+  | { type: 'tone'; freq: number; ms: number }
+  | { type: 'saved'; at: number; ok: boolean; error?: string }
+  | { type: 'reply'; id: number; ok: boolean; error?: string; data?: unknown }
+  | { type: 'fatal'; message: string };
+
+export interface SnapshotData {
+  mem: Uint16Array;
+  stamps: Uint32Array;
+  regs: RegSnapshot;
+  instret: number;
+  kernel: KernelView;
+}
+
+export interface DirListing {
+  name: string;
+  type: number;
+  size: number;
+  stamp: number;
+}

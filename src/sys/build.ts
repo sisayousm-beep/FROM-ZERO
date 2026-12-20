@@ -118,13 +118,18 @@ export function toAscii(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(/[^\n\t\x20-\x7e]/g, '?');
 }
 
-export function buildSystem(blocks = 2048): SystemImage {
+export function buildSystem(blocks = 2048, onProgress?: (msg: string) => void): SystemImage {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const say = onProgress ?? (() => {});
+  say('ASSEMBLING BOOT ROM  bootrom.asm');
   const romAsm = assembleBootROM();
   const rom = new Uint16Array(0x400);
   for (const [a, w] of romAsm.memory) rom[a] = w;
 
+  say(`  -> ${romAsm.size} WORDS`);
+  say('COMPILING KERNEL     kernel.sd + console.sd + fs.sd');
   const kernel = compileKernel();
+  say(`  -> ${kernel.asmResult!.size} WORDS`);
   const kernelImage = programImage(kernel.asmResult!, KERNEL_ORIGIN);
   const fs = DawnFS.format(blocks, 'FROMZERO');
   fs.installKernel(kernelImage, KERNEL_ORIGIN, kernel.asmResult!.entry ?? KERNEL_ORIGIN);
@@ -134,6 +139,7 @@ export function buildSystem(blocks = 2048): SystemImage {
   fs.mkdir('/src');
   const programs: SystemImage['programs'] = new Map();
   for (const spec of PROGRAMS) {
+    say(`COMPILING /bin/${spec.name.padEnd(8)} ${spec.file}`);
     const b = compileProgram(spec.source, spec.file);
     if (!b.ok) throw new BuildError(`${spec.file}:\n` + b.errors.map(formatDiagnostic).join('\n'));
     const image = programImage(b.asmResult!, USER_ORIGIN);
@@ -153,6 +159,7 @@ export function buildSystem(blocks = 2048): SystemImage {
   fs.writeFile('/src/lib/io_bare.sd', toAscii(IO_BARE_SRC));
   fs.writeFile('/src/lib/gfx.sd', toAscii(GFX_SRC));
   fs.writeFile('/src/bootrom.asm', toAscii(BOOTROM_SRC));
+  say('CHECKING FILE SYSTEM');
   const problems = fs.check();
   if (problems.length) throw new BuildError('file system check failed: ' + problems.join('; '));
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();

@@ -148,6 +148,12 @@ export class FastCPU {
 
   /** Idle inside a WAIT instruction until an interrupt is pending (or `limit`). */
   private waitSlice(limit: number): void {
+    const before = this.m.cycles;
+    this.idle(limit);
+    this.m.idleCycles += this.m.cycles - before;
+  }
+
+  private idle(limit: number): void {
     const m = this.m;
     const dev = m.dev;
     // Each idle cycle: advance one cycle, let devices run, then look for an

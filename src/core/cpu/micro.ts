@@ -455,6 +455,7 @@ export class MicroCPU {
       ? { cycle: m.cycles, stage: 'I', rtl: 'idle — waiting for an interrupt', ipc: m.ipc, ir: this.ir, writes: [], signals: ['IDLE'], flagsWritten: false, done: false }
       : null;
     m.cycles++;
+    m.idleCycles++;
     dev.tick(m.cycles);
     if (dev.pending & dev.mask) {
       m.state = 'running';
