@@ -1,0 +1,320 @@
+// ═══ std — SEED 표준 라이브러리 ═══════════════════════════════════
+// 이 파일 자체가 SEED로 작성되어 있고, 여러분의 프로그램과 함께
+// 컴파일되어 Z16 기계어가 됩니다. 장치(화면, 키보드)는 대상마다 다른
+// 'io' 모듈의 putc / getc를 통해서만 다룹니다.
+import io;
+
+// ── 문자열: 글자(char)들이 0으로 끝날 때까지 이어진 배열 ──────────
+fn strlen(s: *char) -> int {
+    let n = 0;
+    while s[n] != 0 {
+        n += 1;
+    }
+    return n;
+}
+
+fn streq(a: *char, b: *char) -> bool {
+    let i = 0;
+    while a[i] == b[i] {
+        if a[i] == 0 {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn strcmp(a: *char, b: *char) -> int {
+    let i = 0;
+    while a[i] == b[i] and a[i] != 0 {
+        i += 1;
+    }
+    return (a[i] as int) - (b[i] as int);
+}
+
+fn strcpy(dst: *char, src: *char) {
+    let i = 0;
+    while src[i] != 0 {
+        dst[i] = src[i];
+        i += 1;
+    }
+    dst[i] = 0;
+}
+
+fn strncpy(dst: *char, src: *char, max: int) {
+    let i = 0;
+    while src[i] != 0 and i < max - 1 {
+        dst[i] = src[i];
+        i += 1;
+    }
+    dst[i] = 0;
+}
+
+fn strcat(dst: *char, src: *char) {
+    strcpy(dst + strlen(dst), src);
+}
+
+fn starts_with(s: *char, prefix: *char) -> bool {
+    let i = 0;
+    while prefix[i] != 0 {
+        if s[i] != prefix[i] {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn index_of(s: *char, c: char) -> int {
+    let i = 0;
+    while s[i] != 0 {
+        if s[i] == c {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+// ── 메모리 ─────────────────────────────────────────────────────
+fn memset(p: *void, value: int, n: int) {
+    let q = p as *int;
+    for i in 0..n {
+        q[i] = value;
+    }
+}
+
+fn memcpy(dst: *void, src: *void, n: int) {
+    let d = dst as *int;
+    let s = src as *int;
+    for i in 0..n {
+        d[i] = s[i];
+    }
+}
+
+// ── 수학 ───────────────────────────────────────────────────────
+fn abs(x: int) -> int {
+    if x < 0 {
+        return -x;
+    }
+    return x;
+}
+
+fn min(a: int, b: int) -> int {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+
+fn max(a: int, b: int) -> int {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+fn clamp(x: int, lo: int, hi: int) -> int {
+    if x < lo {
+        return lo;
+    }
+    if x > hi {
+        return hi;
+    }
+    return x;
+}
+
+// 정수 제곱근: r*r <= n 인 가장 큰 r
+fn isqrt(n: uint) -> uint {
+    let r: uint = 0;
+    let bit: uint = 0x4000;
+    while bit > n {
+        bit = bit >> 2;
+    }
+    while bit != 0 {
+        if n >= r + bit {
+            n = n - (r + bit);
+            r = (r >> 1) + bit;
+        } else {
+            r = r >> 1;
+        }
+        bit = bit >> 2;
+    }
+    return r;
+}
+
+// ── 글자 ───────────────────────────────────────────────────────
+fn is_digit(c: char) -> bool {
+    return c >= '0' and c <= '9';
+}
+
+fn is_alpha(c: char) -> bool {
+    return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or c == '_';
+}
+
+fn is_space(c: char) -> bool {
+    return c == ' ' or c == '\t' or c == '\n' or c == '\r';
+}
+
+fn to_upper(c: char) -> char {
+    if c >= 'a' and c <= 'z' {
+        return c - 32;
+    }
+    return c;
+}
+
+fn to_lower(c: char) -> char {
+    if c >= 'A' and c <= 'Z' {
+        return c + 32;
+    }
+    return c;
+}
+
+// ── 출력 ───────────────────────────────────────────────────────
+fn print(s: *char) {
+    let i = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn println(s: *char) {
+    print(s);
+    putc('\n');
+}
+
+fn print_char(c: char) {
+    putc(c);
+}
+
+fn newline() {
+    putc('\n');
+}
+
+fn print_uint(n: uint) {
+    let buf: [char; 6];
+    let i = 0;
+    if n == 0 {
+        putc('0');
+        return;
+    }
+    while n > 0 {
+        buf[i] = '0' + n % 10;
+        n = n / 10;
+        i += 1;
+    }
+    while i > 0 {
+        i -= 1;
+        putc(buf[i]);
+    }
+}
+
+fn print_int(n: int) {
+    if n < 0 {
+        putc('-');
+        print_uint(-n as uint);
+        return;
+    }
+    print_uint(n as uint);
+}
+
+fn print_hex(n: uint) {
+    let digits = "0123456789ABCDEF";
+    let shift = 12;
+    while shift >= 0 {
+        putc(digits[(n >> shift) & 15]);
+        shift -= 4;
+    }
+}
+
+fn print_bin(n: uint, bits: int) {
+    let i = bits - 1;
+    while i >= 0 {
+        if (n >> i) & 1 == 1 {
+            putc('1');
+        } else {
+            putc('0');
+        }
+        i -= 1;
+    }
+}
+
+// 정수를 10진수 문자열로: buf에는 7칸 이상이 있어야 합니다.
+fn itoa(n: int, buf: *char) -> *char {
+    let tmp: [char; 6];
+    let i = 0;
+    let j = 0;
+    let u = n as uint;
+    if n < 0 {
+        buf[0] = '-';
+        j = 1;
+        u = -n as uint;
+    }
+    if u == 0 {
+        tmp[0] = '0';
+        i = 1;
+    }
+    while u > 0 {
+        tmp[i] = '0' + u % 10;
+        u = u / 10;
+        i += 1;
+    }
+    while i > 0 {
+        i -= 1;
+        buf[j] = tmp[i];
+        j += 1;
+    }
+    buf[j] = 0;
+    return buf;
+}
+
+fn atoi(s: *char) -> int {
+    let i = 0;
+    let neg = false;
+    let v = 0;
+    while is_space(s[i]) {
+        i += 1;
+    }
+    if s[i] == '-' {
+        neg = true;
+        i += 1;
+    } else if s[i] == '+' {
+        i += 1;
+    }
+    while is_digit(s[i]) {
+        v = v * 10 + (s[i] - '0') as int;
+        i += 1;
+    }
+    if neg {
+        return -v;
+    }
+    return v;
+}
+
+// ── 입력 ───────────────────────────────────────────────────────
+// 한 줄을 읽어 buf에 넣습니다(화면에 되비추고, 백스페이스 처리). 글자 수를 반환.
+fn read_line(buf: *char, max: int) -> int {
+    let n = 0;
+    while true {
+        let c = getc();
+        if c == '\n' {
+            putc('\n');
+            break;
+        }
+        if c == '\b' {
+            if n > 0 {
+                n -= 1;
+                putc('\b');
+            }
+            continue;
+        }
+        if n < max - 1 and c >= ' ' and c < 127 {
+            buf[n] = c;
+            n += 1;
+            putc(c);
+        }
+    }
+    buf[n] = 0;
+    return n;
+}
