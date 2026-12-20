@@ -72,7 +72,7 @@ __mods:
 @c: RET
 `;
 
-export type Target = 'bare' | 'dawn' | 'none';
+export type Target = 'bare' | 'dawn' | 'kernel' | 'none';
 
 export interface TargetInfo {
   origin: number;
@@ -92,6 +92,16 @@ export const TARGETS: Record<Target, TargetInfo> = {
 .noloc
 __start:
     MOV  SP, 0xE000     ; 스택은 화면 메모리 바로 아래에서 아래로 자랍니다
+    MOV  R0, __end      ; BSS(0으로 시작하는 큰 전역 변수) 영역을 0으로 채웁니다
+    MOV  R1, __bss_size
+    MOV  R2, 0
+@z: TEST R1, R1
+    JZ   @go
+    ST   [R0], R2
+    ADD  R0, 1
+    SUB  R1, 1
+    JMP  @z
+@go:
     MOV  FP, 0
     CALL main
     HALT                ; main이 끝나면 CPU를 멈춥니다 (R0 = main의 반환값)
@@ -115,8 +125,9 @@ __rt_divmsg: .str "\\n*** runtime error: division by zero\\n"
 .org 0x6000
 .entry __start_code
 .noloc
-__start:
-    .word 0x5A50, __end - 0x6000, __start_code   ; 실행 파일 머리: 서명 'ZP', 크기, 진입점
+; 실행 파일 머리(4워드): 서명 'ZP', 이미지 크기, 진입점, BSS 크기
+__header:
+    .word 0x5A50, __end - 0x6000, __start_code, __bss_size
 __start_code:
     MOV  FP, 0
     CALL main
@@ -125,10 +136,41 @@ __start_code:
     SYS
 `,
     extra: `__rt_divzero:
+    MOV  R0, 3          ; SYS 3 = write
+    MOV  R1, __rt_divmsg
+    MOV  R2, -1         ; 길이 -1 = 0을 만날 때까지
+    SYS
     MOV  R0, 0          ; exit
     MOV  R1, -2         ; 종료 코드 -2 = 0으로 나눔
     SYS
+__rt_divmsg: .str "\\n*** division by zero\\n"
 `,
+  },
+  kernel: {
+    origin: 0x0410,
+    description: 'DAWN 커널: 부트 ROM이 디스크에서 0x0410으로 읽어 들여 커널 모드로 실행합니다.',
+    crt0: `; ─── crt0 (DAWN 커널) ───────────────────────────────
+.org 0x0410
+.entry __start
+.noloc
+__start:
+    MOV  SP, 0x6000     ; 커널 스택: 0x6000 아래로 자랍니다
+    MOV  R0, __end      ; BSS(0으로 시작하는 큰 전역 변수) 영역을 0으로 채웁니다
+    MOV  R1, __bss_size
+    MOV  R2, 0
+@z: TEST R1, R1
+    JZ   @go
+    ST   [R0], R2
+    ADD  R0, 1
+    SUB  R1, 1
+    JMP  @z
+@go:
+    MOV  FP, 0
+    CALL main
+@h: HALT
+    JMP  @h
+`,
+    extra: '',
   },
   none: {
     origin: 0x0410,

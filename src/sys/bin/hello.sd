@@ -1,0 +1,24 @@
+// ═══ hello — 첫 DAWN 프로그램 ═══════════════════════════════════════
+// 인사하고, 셸이 넘겨준 인자를 보여 주고, 이 프로그램이 메모리의 어디에
+// 있는지 알려 줍니다. 모든 출력은 시스템 호출(SYS)로 커널이 해 줍니다.
+
+fn main() -> int {
+    let args: [char; 128];
+    get_args(args, 128);
+    set_color(14, 0);
+    print("Hello from a user program!");
+    set_color(15, 0);
+    newline();
+    if args[0] != 0 {
+        print("you said: ");
+        println(args);
+    }
+    let marker = 0;
+    print("my code starts at 6000, my stack is near ");
+    print_hex((&marker) as uint);
+    newline();
+    print("timer ticks since boot: ");
+    print_int(ticks());
+    newline();
+    return 0;
+}

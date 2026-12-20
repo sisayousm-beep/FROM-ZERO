@@ -319,6 +319,7 @@ export function analyze(programs: Program[], _opts: SemaOptions = {}): Checked {
     if (target.k === 'ptr' && vt.k === 'null') return;
     if (target.k === 'fn' && vt.k === 'null') return;
     if (target.k === 'ptr' && vt.k === 'array' && sameType(target.to, vt.of)) return;
+    if (target.k === 'ptr' && vt.k === 'array' && target.to.k === 'void') return;
     if (target.k === 'ptr' && vt.k === 'ptr' && target.to.k === 'void') return;
     if (target.k === 'ptr' && vt.k === 'ptr' && vt.to.k === 'void') return;
     if (target.k === 'bool' && isInteger(vt))

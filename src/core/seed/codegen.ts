@@ -24,6 +24,8 @@ export interface CodegenOptions {
   fold?: boolean;
   /** Run the peephole optimizer. */
   optimize?: boolean;
+  /** Leave out functions and data that nothing reachable uses (default true). */
+  prune?: boolean;
 }
 
 type Line =
@@ -1060,7 +1062,32 @@ export function renderLines(lines: Line[]): string {
 
 export interface GenOutput {
   text: string;
+  bssSize: number;
   functions: { name: string; lines: number; frame: number; maxDepth: number }[];
+  /** Functions left out because nothing reachable from main uses them. */
+  removed: string[];
+}
+
+const IDENT = /[A-Za-z_][A-Za-z0-9_]*/g;
+
+/** Names a piece of generated code refers to (labels of functions and data). */
+function refsOf(lines: Line[]): Set<string> {
+  const out = new Set<string>();
+  for (const l of lines) {
+    if (l.k === 'ins') {
+      for (const a of l.a) for (const m of a.matchAll(IDENT)) out.add(m[0]);
+    } else if (l.k === 'raw') {
+      const code = l.text.replace(/;.*$/, '');
+      for (const m of code.matchAll(IDENT)) out.add(m[0]);
+    }
+  }
+  return out;
+}
+
+function refsOfText(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const line of text.split('\n')) for (const m of line.replace(/;.*$/, '').matchAll(IDENT)) out.add(m[0]);
+  return out;
 }
 
 export function generate(c: Checked, opts: CodegenOptions = {}): GenOutput {
@@ -1083,10 +1110,40 @@ export function generate(c: Checked, opts: CodegenOptions = {}): GenOutput {
 
   const parts: string[] = [];
   const functions: GenOutput['functions'] = [];
-  for (const f of c.functions) {
+  const generated = c.functions.map((f) => {
     const g = new FnGen(f, fold);
     let lines = g.genFunction();
     if (optimize) lines = peephole(lines);
+    return { f, g, lines, refs: refsOf(lines) };
+  });
+
+  // Dead-code elimination: keep only what main, the interrupt handlers and
+  // the asm blocks can reach (directly or through other kept code and data).
+  const prune = opts.prune ?? true;
+  const live = new Set<string>();
+  const fnByLabel = new Map(generated.map((x) => [x.f.sym.label, x]));
+  const dataRefs = new Map<string, Set<string>>();
+  for (const g of c.globalVars) dataRefs.set(g.sym.label, refsOfText((g.words ?? []).join(' ')));
+  for (const st of c.strings) dataRefs.set(st.label, new Set());
+  const work: string[] = ['main'];
+  for (const x of generated) if (x.f.decl.interrupt) work.push(x.f.sym.label);
+  for (const b of c.asmBlocks) work.push(...refsOfText(b.text));
+  while (work.length) {
+    const name = work.pop()!;
+    if (live.has(name)) continue;
+    const fn = fnByLabel.get(name);
+    const dr = dataRefs.get(name);
+    if (!fn && !dr) continue;
+    live.add(name);
+    for (const r of fn ? fn.refs : dr!) if (!live.has(r)) work.push(r);
+  }
+  const keep = (label: string) => !prune || live.has(label);
+  const removed: string[] = [];
+  for (const { f, g, lines } of generated) {
+    if (!keep(f.sym.label)) {
+      removed.push(f.sym.name);
+      continue;
+    }
     parts.push(renderLines(lines));
     functions.push({ name: f.sym.name, lines: lines.filter((l) => l.k === 'ins' || l.k === 'raw').length, frame: f.frameSize, maxDepth: g.maxDepth });
   }
@@ -1095,10 +1152,20 @@ export function generate(c: Checked, opts: CodegenOptions = {}): GenOutput {
   }
   // data
   const data: string[] = ['.noloc', '; ── 전역 변수 ──'];
+  const bss: string[] = [];
+  let bssSize = 0;
   for (const g of c.globalVars) {
+    if (!keep(g.sym.label)) continue;
     const words = g.words ?? new Array(sizeOf(g.sym.type)).fill('0');
-    data.push(`; ${g.sym.name}: ${typeStr(g.sym.type)}`);
     const allZero = words.every((w) => w === '0');
+    if (allZero && words.length >= 8) {
+      // Large zero-filled variables live in the BSS area after the program
+      // image: they take no space in the executable file.
+      bss.push(`${g.sym.label} = __end + ${bssSize}   ; ${g.sym.name}: ${typeStr(g.sym.type)} (${words.length}워드, BSS)`);
+      bssSize += words.length;
+      continue;
+    }
+    data.push(`; ${g.sym.name}: ${typeStr(g.sym.type)}`);
     if (allZero && words.length > 1) data.push(`${g.sym.label}: .space ${words.length}`);
     else {
       // trailing zeros as .space
@@ -1111,13 +1178,19 @@ export function generate(c: Checked, opts: CodegenOptions = {}): GenOutput {
       if (end < words.length) data.push(`    .space ${words.length - end}`);
     }
   }
-  if (c.strings.length) data.push('; ── 문자열 ──');
-  for (const s of c.strings) {
+  const strings = c.strings.filter((st) => keep(st.label));
+  if (strings.length) data.push('; ── 문자열 ──');
+  for (const s of strings) {
     const esc = escapeStr(s.codes);
     data.push(esc !== null ? `${s.label}: .str "${esc}"` : `${s.label}: .word ${[...s.codes, 0].join(', ')}`);
   }
+  data.push('; ── BSS: 0으로 시작하는 큰 변수 (실행 파일에는 들어가지 않음) ──');
+  data.push(...bss);
+  data.push(`__bss_size = ${bssSize}`);
+  data.push(`__bss_end = __end + ${bssSize}`);
   parts.push(data.join('\n'));
-  return { text: parts.join('\n\n'), functions };
+  if (removed.length) parts.unshift(`; 쓰이지 않아 빠진 함수 ${removed.length}개: ${removed.join(', ')}`);
+  return { text: parts.join('\n\n'), functions, bssSize, removed };
 }
 
 export { InternalError };

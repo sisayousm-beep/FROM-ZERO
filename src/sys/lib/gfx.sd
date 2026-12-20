@@ -1,0 +1,171 @@
+// ═══ gfx — 그림 화면 (160 × 100 점, 16색) ═══════════════════════════
+// 그림 메모리는 0xE000부터 4000워드. 한 줄 = 40워드, 한 워드 = 점 4개
+// (점 하나에 4비트 = 색 번호 0–15). 워드의 맨 위 4비트가 가장 왼쪽 점입니다.
+//   점 (x, y)의 워드 주소 = 0xE000 + y*40 + x/4,  자리 = (3 - x%4) * 4비트
+// 화면 모드 3에서는 글자 화면이 그림 위에 겹쳐지며, 글자 값이 0인 칸은
+// 투명해서 아래의 그림이 보입니다.
+
+const GFX_BASE = 0xE000;
+const GFX_W = 160;
+const GFX_H = 100;
+const GFX_ROW = 40;
+
+const BLACK = 0;
+const NAVY = 1;
+const GREEN = 2;
+const TEAL = 3;
+const RED = 4;
+const PURPLE = 5;
+const BROWN = 6;
+const LIGHT_GRAY = 7;
+const GRAY = 8;
+const BLUE = 9;
+const LIME = 10;
+const CYAN = 11;
+const ORANGE = 12;
+const PINK = 13;
+const YELLOW = 14;
+const WHITE = 15;
+
+fn pixel(x: int, y: int, c: int) {
+    if x < 0 or y < 0 or x >= GFX_W or y >= GFX_H {
+        return;
+    }
+    let p = (GFX_BASE + y * GFX_ROW + (x >> 2)) as *int;
+    let shift = (3 - (x & 3)) << 2;
+    *p = (*p & ~(15 << shift)) | ((c & 15) << shift);
+}
+
+fn get_pixel(x: int, y: int) -> int {
+    if x < 0 or y < 0 or x >= GFX_W or y >= GFX_H {
+        return 0;
+    }
+    let p = (GFX_BASE + y * GFX_ROW + (x >> 2)) as *int;
+    return (*p >>> ((3 - (x & 3)) << 2)) & 15;
+}
+
+// 화면 전체를 한 색으로
+fn gfx_clear(c: int) {
+    let w = (c & 15) * 0x1111;
+    memset(GFX_BASE as *void, w, GFX_ROW * GFX_H);
+}
+
+fn hline(x0: int, x1: int, y: int, c: int) {
+    if x0 > x1 {
+        let t = x0;
+        x0 = x1;
+        x1 = t;
+    }
+    x0 = max(x0, 0);
+    x1 = min(x1, GFX_W - 1);
+    for x in x0..=x1 {
+        pixel(x, y, c);
+    }
+}
+
+fn vline(x: int, y0: int, y1: int, c: int) {
+    if y0 > y1 {
+        let t = y0;
+        y0 = y1;
+        y1 = t;
+    }
+    y0 = max(y0, 0);
+    y1 = min(y1, GFX_H - 1);
+    for y in y0..=y1 {
+        pixel(x, y, c);
+    }
+}
+
+// 채운 사각형. 네 점씩 묶인 가운데 부분은 워드 단위로 한 번에 씁니다.
+fn fill_rect(x: int, y: int, w: int, h: int, c: int) {
+    let x0 = max(x, 0);
+    let y0 = max(y, 0);
+    let x1 = min(x + w, GFX_W);
+    let y1 = min(y + h, GFX_H);
+    if x0 >= x1 or y0 >= y1 {
+        return;
+    }
+    let word = (c & 15) * 0x1111;
+    for yy in y0..y1 {
+        let xx = x0;
+        while xx < x1 and (xx & 3) != 0 {
+            pixel(xx, yy, c);
+            xx += 1;
+        }
+        let row = (GFX_BASE + yy * GFX_ROW) as *int;
+        while xx + 4 <= x1 {
+            row[xx >> 2] = word;
+            xx += 4;
+        }
+        while xx < x1 {
+            pixel(xx, yy, c);
+            xx += 1;
+        }
+    }
+}
+
+fn rect(x: int, y: int, w: int, h: int, c: int) {
+    hline(x, x + w - 1, y, c);
+    hline(x, x + w - 1, y + h - 1, c);
+    vline(x, y, y + h - 1, c);
+    vline(x + w - 1, y, y + h - 1, c);
+}
+
+// 브레즌햄 직선: 곱셈과 나눗셈 없이 덧셈만으로 점을 고릅니다.
+fn line(x0: int, y0: int, x1: int, y1: int, c: int) {
+    let dx = abs(x1 - x0);
+    let dy = -abs(y1 - y0);
+    let sx = 1;
+    let sy = 1;
+    if x0 > x1 {
+        sx = -1;
+    }
+    if y0 > y1 {
+        sy = -1;
+    }
+    let err = dx + dy;
+    while true {
+        pixel(x0, y0, c);
+        if x0 == x1 and y0 == y1 {
+            break;
+        }
+        let e2 = 2 * err;
+        if e2 >= dy {
+            err += dy;
+            x0 += sx;
+        }
+        if e2 <= dx {
+            err += dx;
+            y0 += sy;
+        }
+    }
+}
+
+// 모드 3에서 글자 화면을 모두 투명하게
+fn text_clear_transparent() {
+    memset(TEXT_BASE as *void, 0, TEXT_COLS * TEXT_ROWS);
+}
+
+// 글자 화면의 (x, y) 칸에 글자를 직접 씁니다 (시스템 호출 없이 빠르게).
+fn put_cell(x: int, y: int, ch: char, fg: int, bg: int) {
+    if x < 0 or y < 0 or x >= TEXT_COLS or y >= TEXT_ROWS {
+        return;
+    }
+    let p = (TEXT_BASE + y * TEXT_COLS + x) as *int;
+    *p = ((bg & 15) << 12) | ((fg & 15) << 8) | (ch & 0xFF);
+}
+
+fn put_text(x: int, y: int, s: *char, fg: int, bg: int) {
+    let i = 0;
+    while s[i] != 0 {
+        put_cell(x + i, y, s[i], fg, bg);
+        i += 1;
+    }
+}
+
+fn put_number(x: int, y: int, n: int, fg: int, bg: int) -> int {
+    let buf: [char; 8];
+    itoa(n, buf);
+    put_text(x, y, buf, fg, bg);
+    return strlen(buf);
+}

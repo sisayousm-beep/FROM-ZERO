@@ -77,18 +77,38 @@ fn index_of(s: *char, c: char) -> int {
 }
 
 // ── 메모리 ─────────────────────────────────────────────────────
+// 이 두 함수는 자주 쓰이므로 반복 부분을 어셈블리로 직접 썼습니다.
 fn memset(p: *void, value: int, n: int) {
-    let q = p as *int;
-    for i in 0..n {
-        q[i] = value;
+    asm {
+        "LD   R0, {p}"
+        "LD   R1, {value}"
+        "LD   R2, {n}"
+        "TEST R2, R2"
+        "JLE  @ms_done"
+        "@ms_loop:"
+        "ST   [R0], R1"
+        "ADD  R0, 1"
+        "SUB  R2, 1"
+        "JNZ  @ms_loop"
+        "@ms_done:"
     }
 }
 
 fn memcpy(dst: *void, src: *void, n: int) {
-    let d = dst as *int;
-    let s = src as *int;
-    for i in 0..n {
-        d[i] = s[i];
+    asm {
+        "LD   R0, {dst}"
+        "LD   R1, {src}"
+        "LD   R2, {n}"
+        "TEST R2, R2"
+        "JLE  @mc_done"
+        "@mc_loop:"
+        "LD   R3, [R1]"
+        "ST   [R0], R3"
+        "ADD  R0, 1"
+        "ADD  R1, 1"
+        "SUB  R2, 1"
+        "JNZ  @mc_loop"
+        "@mc_done:"
     }
 }
 
@@ -172,11 +192,7 @@ fn to_lower(c: char) -> char {
 
 // ── 출력 ───────────────────────────────────────────────────────
 fn print(s: *char) {
-    let i = 0;
-    while s[i] != 0 {
-        putc(s[i]);
-        i += 1;
-    }
+    putstr(s);
 }
 
 fn println(s: *char) {
@@ -317,4 +333,86 @@ fn read_line(buf: *char, max: int) -> int {
     }
     buf[n] = 0;
     return n;
+}
+
+// ── 동적 메모리: malloc / free ──────────────────────────────────
+// 힙은 sbrk로 늘리는 연속된 영역입니다. 블록마다 머리 한 워드:
+// 아래 15비트 = 블록 크기(머리 포함), 맨 위 비트 = 사용 중.
+// malloc은 처음부터 훑으며 맞는 빈 블록을 찾고(first fit), 이웃한
+// 빈 블록은 합치며, 남는 부분은 쪼갭니다.
+let heap_lo: *int = null;
+let heap_hi: *int = null;
+
+fn malloc(n: int) -> *void {
+    if n <= 0 or n > 32000 {
+        return null;
+    }
+    let need = n + 1;
+    if heap_lo == null {
+        heap_lo = sbrk(0) as *int;
+        heap_hi = heap_lo;
+    }
+    let p = heap_lo;
+    while p < heap_hi {
+        let size = *p & 0x7FFF;
+        if *p & 0x8000 == 0 {
+            let q = p + size;
+            while q < heap_hi and *q & 0x8000 == 0 {
+                size += *q & 0x7FFF;
+                q = p + size;
+            }
+            *p = size;
+            if size >= need {
+                if size - need >= 2 {
+                    *(p + need) = size - need;
+                    *p = need | 0x8000;
+                } else {
+                    *p = size | 0x8000;
+                }
+                return (p + 1) as *void;
+            }
+        }
+        p = p + size;
+    }
+    let blk = sbrk(need) as *int;
+    if blk == null {
+        return null;
+    }
+    *blk = need | 0x8000;
+    heap_hi = blk + need;
+    return (blk + 1) as *void;
+}
+
+fn free(ptr: *void) {
+    if ptr == null {
+        return;
+    }
+    let h = (ptr as *int) - 1;
+    *h = *h & 0x7FFF;
+}
+
+// 힙 통계: out[0] 전체, out[1] 사용 중, out[2] 빈 공간, out[3] 블록 수
+fn heap_stats(out: *int) {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 0;
+    out[3] = 0;
+    if heap_lo == null {
+        return;
+    }
+    let p = heap_lo;
+    while p < heap_hi {
+        let size = *p & 0x7FFF;
+        if size == 0 {
+            return;
+        }
+        out[0] += size;
+        if *p & 0x8000 != 0 {
+            out[1] += size;
+        } else {
+            out[2] += size;
+        }
+        out[3] += 1;
+        p = p + size;
+    }
 }

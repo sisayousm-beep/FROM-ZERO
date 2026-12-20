@@ -1,0 +1,88 @@
+// ═══ fact — 계승 n! = 1 × 2 × … × n ═══════════════════════════════════
+// 8! = 40320은 이미 16비트 int(최대 32767)를 넘습니다. 그래서 수를 배열에
+// 두 자리(0–99)씩 나누어 담고, 손으로 하는 곱셈처럼 아래 칸부터 곱하며
+// 올림을 윗 칸으로 넘깁니다. 칸 × n + 올림 ≤ 99 × 300 + 300 < 32767이므로
+// 중간 결과가 16비트를 넘지 않습니다.
+//   사용법: fact       1!..20!
+//           fact N     N! (N ≤ 300)
+
+const BASE = 100;
+const LIMBS = 320;           // 320칸 × 2자리 = 640자리 (300!은 615자리)
+
+let num: [int; 320];
+
+// a(칸 수 len)에 m을 곱합니다. 새 칸 수를 돌려줍니다.
+fn big_mul(a: *int, len: int, m: int) -> int {
+    let carry = 0;
+    for i in 0..len {
+        let v = a[i] * m + carry;
+        carry = v / BASE;
+        a[i] = v - carry * BASE;          // 나머지 (나눗셈 한 번으로)
+    }
+    while carry > 0 {
+        let q = carry / BASE;
+        a[len] = carry - q * BASE;
+        carry = q;
+        len += 1;
+    }
+    return len;
+}
+
+fn big_print(a: *int, len: int) {
+    print_int(a[len - 1]);
+    let i = len - 2;
+    while i >= 0 {
+        if a[i] < 10 {
+            putc('0');
+        }
+        print_int(a[i]);
+        i -= 1;
+    }
+}
+
+fn digit_count(a: *int, len: int) -> int {
+    let top = 1;
+    if a[len - 1] >= 10 {
+        top = 2;
+    }
+    return 2 * (len - 1) + top;
+}
+
+fn main() -> int {
+    let args: [char; 32];
+    get_args(args, 32);
+    let n = 20;
+    let only_last = false;
+    if args[0] != 0 {
+        n = atoi(args);
+        only_last = true;
+        if n < 0 or n > 300 {
+            println("fact: N must be between 0 and 300");
+            return 1;
+        }
+    }
+    num[0] = 1;
+    let len = 1;
+    let start = ticks();
+    for k in 0..=n {
+        if k > 0 {
+            len = big_mul(num, len, k);
+        }
+        if !only_last or k == n {
+            set_color(7, 0);
+            print_int(k);
+            print("! = ");
+            set_color(15, 0);
+            big_print(num, len);
+            newline();
+        }
+    }
+    set_color(7, 0);
+    print(" ");
+    print_int(digit_count(num, len));
+    print(" digits, ");
+    print_int(ticks() - start);
+    println(" ticks");
+    set_color(15, 0);
+    return 0;
+}

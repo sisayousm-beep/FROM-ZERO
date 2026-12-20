@@ -30,12 +30,8 @@ fn io_cell(x: int, y: int) -> *int {
 
 fn io_scroll() {
     let p = TEXT_BASE as *int;
-    for i in 0..TEXT_COLS * (TEXT_ROWS - 1) {
-        p[i] = p[i + TEXT_COLS];
-    }
-    for i in TEXT_COLS * (TEXT_ROWS - 1)..TEXT_COLS * TEXT_ROWS {
-        p[i] = io_attr | ' ';
-    }
+    memcpy(p, p + TEXT_COLS, TEXT_COLS * (TEXT_ROWS - 1));
+    memset(p + TEXT_COLS * (TEXT_ROWS - 1), io_attr | ' ', TEXT_COLS);
 }
 
 // 글자 하나를 화면(과 직렬 포트)에 씁니다.
@@ -62,6 +58,14 @@ fn putc(c: char) {
         io_y = TEXT_ROWS - 1;
     }
     __out(IO_CURSOR, io_y * TEXT_COLS + io_x);
+}
+
+fn putstr(s: *char) {
+    let i = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
 }
 
 // 키보드 버퍼에 글자가 들어올 때까지 기다렸다가 하나 꺼냅니다.
@@ -118,6 +122,23 @@ fn set_display(mode: int) {
 
 fn exit(code: int) {
     __halt();
+}
+
+// 힙: 프로그램 끝(BSS 다음)부터 0xD000까지. 스택은 0xE000에서 내려옵니다.
+let io_brk: int = 0;
+
+fn sbrk(n: int) -> *void {
+    if io_brk == 0 {
+        let e = 0;
+        asm "MOV R0, __bss_end\n ST {e}, R0";
+        io_brk = e;
+    }
+    let old = io_brk;
+    if (io_brk as uint) + (n as uint) > 0xD000 {
+        return null;
+    }
+    io_brk += n;
+    return old as *void;
 }
 
 const KEY_UP = 1;

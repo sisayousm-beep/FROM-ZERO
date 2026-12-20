@@ -1,0 +1,958 @@
+// ═══ DAWN 커널: 디스크 드라이버와 파일 시스템(DawnFS) ═══════════════
+// 디스크 = 256워드짜리 블록 2048개. 배치는 src/sys/fs.ts 머리말 참고.
+//   블록 64: 슈퍼블록   블록 65–72: FAT   블록 73~: 디렉터리와 파일
+// FAT은 메모리에 통째로 올려 두고, 바뀐 FAT 블록만 디스크에 다시 씁니다.
+
+const P_DISK_BLOCK = 0x18;
+const P_DISK_CMD = 0x19;
+const P_DISK_DATA = 0x1A;
+const P_DISK_STATUS = 0x1B;
+const P_DISK_INDEX = 0x1C;
+const P_DISK_SIZE = 0x1D;
+
+const BLOCK = 256;
+const SUPER = 64;
+const FAT_START = 65;
+const FAT_END = 0xFFFF;
+const T_FILE = 1;
+const T_DIR = 2;
+const NAME_LEN = 12;
+const PATH_MAX = 64;
+const MAX_FILE = 0x7FFF;
+const NFILES = 8;
+
+// 오류 번호 (음수로 돌려줍니다)
+const E_NOENT = -1;
+const E_EXIST = -2;
+const E_NOTDIR = -3;
+const E_ISDIR = -4;
+const E_NOSPC = -5;
+const E_BADF = -6;
+const E_INVAL = -7;
+const E_FAULT = -8;
+const E_MFILE = -9;
+const E_NOTEMPTY = -10;
+const E_NOEXEC = -11;
+const E_NAME = -12;
+const E_IO = -13;
+const E_BUSY = -14;
+
+struct Ent {
+    name: [char; 13],
+    typ: int,
+    size: int,
+    first: int,
+    stamp: int,
+    block: int,   // 이 항목이 들어 있는 디렉터리 블록 (루트 자신은 0)
+    slot: int,    // 블록 안의 위치 0..15 (루트 자신은 -1)
+}
+
+struct File {
+    used: bool,
+    mode: int,       // 1 읽기, 2 쓰기(새로), 3 덧붙이기
+    ent: Ent,
+    pos: int,
+    cur_index: int,  // buf에 들어 있는 파일 블록 번호 (-1 = 없음)
+    cur_block: int,  // 그 블록의 디스크 번호
+    dirty: bool,
+    buf: *int,
+}
+
+let disk_blocks: int = 0;
+let disk_reads: int = 0;
+let disk_writes: int = 0;
+let fs_root: int = 0;
+let fs_data_start: int = 0;
+let fs_fat_blocks: int = 0;
+let fs_free: int = 0;
+let fs_stamp: int = 1;
+let fat: [int; 2048];
+let fat_dirty: [bool; 8];
+let dirbuf: [int; 256];
+let files: [File; 8];
+let cwd: [char; 64] = "/";
+
+// ── 디스크 드라이버: 포트 입출력으로 한 블록씩 ──────────────────
+fn disk_read(block: int, buf: *int) -> bool {
+    if block < 0 or block >= disk_blocks {
+        return false;
+    }
+    __out(P_DISK_BLOCK, block);
+    __out(P_DISK_CMD, 1);
+    if __in(P_DISK_STATUS) != 1 {
+        return false;
+    }
+    asm {
+        "LD   R1, {buf}"
+        "MOV  R2, 256"
+        "@dr_loop: IN R0, 0x1A"
+        "ST   [R1], R0"
+        "ADD  R1, 1"
+        "SUB  R2, 1"
+        "JNZ  @dr_loop"
+    }
+    disk_reads += 1;
+    return true;
+}
+
+fn disk_write(block: int, buf: *int) -> bool {
+    if block < fs_data_start and block != SUPER and (block < FAT_START or block >= FAT_START + fs_fat_blocks) {
+        panic("disk_write: refusing to overwrite a system block");
+    }
+    __out(P_DISK_INDEX, 0);
+    asm {
+        "LD   R1, {buf}"
+        "MOV  R2, 256"
+        "@dw_loop: LD R0, [R1]"
+        "OUT  0x1A, R0"
+        "ADD  R1, 1"
+        "SUB  R2, 1"
+        "JNZ  @dw_loop"
+    }
+    __out(P_DISK_BLOCK, block);
+    __out(P_DISK_CMD, 2);
+    disk_writes += 1;
+    return __in(P_DISK_STATUS) == 1;
+}
+
+// ── FAT ──────────────────────────────────────────────────────
+fn fat_set(b: int, v: int) {
+    fat[b] = v;
+    fat_dirty[b >> 8] = true;
+}
+
+fn fat_flush() {
+    for i in 0..fs_fat_blocks {
+        if fat_dirty[i] {
+            disk_write(FAT_START + i, &fat[i * BLOCK]);
+            fat_dirty[i] = false;
+        }
+    }
+}
+
+fn block_alloc() -> int {
+    for b in fs_data_start..disk_blocks {
+        if fat[b] == 0 {
+            fat_set(b, FAT_END);
+            fs_free -= 1;
+            return b;
+        }
+    }
+    return 0;
+}
+
+fn chain_free(first: int) {
+    let b = first;
+    let guard = 0;
+    while b != 0 and b != FAT_END and guard < disk_blocks {
+        let next = fat[b];
+        fat_set(b, 0);
+        fs_free += 1;
+        b = next;
+        guard += 1;
+    }
+}
+
+fn fs_mount() -> bool {
+    disk_blocks = __in(P_DISK_SIZE);
+    if disk_blocks < 80 or disk_blocks > 2048 {
+        return false;
+    }
+    fs_data_start = 0x7FFF;
+    if !disk_read(SUPER, dirbuf) {
+        return false;
+    }
+    if dirbuf[0] != 0xDA75 or dirbuf[2] != disk_blocks {
+        return false;
+    }
+    fs_fat_blocks = dirbuf[4];
+    fs_root = dirbuf[5];
+    fs_data_start = dirbuf[6];
+    if fs_fat_blocks < 1 or fs_fat_blocks > 8 {
+        return false;
+    }
+    for i in 0..fs_fat_blocks {
+        if !disk_read(FAT_START + i, &fat[i * BLOCK]) {
+            return false;
+        }
+    }
+    fs_free = 0;
+    for b in fs_data_start..disk_blocks {
+        if fat[b] == 0 {
+            fs_free += 1;
+        }
+    }
+    return true;
+}
+
+// ── 디렉터리 항목 ─────────────────────────────────────────────
+fn ent_load(e: *Ent, buf: *int, block: int, slot: int) {
+    let base = slot * 16;
+    for i in 0..NAME_LEN {
+        e.name[i] = buf[base + i] as char;
+    }
+    e.name[NAME_LEN] = 0;
+    e.typ = buf[base + 12];
+    e.size = buf[base + 13];
+    e.first = buf[base + 14];
+    e.stamp = buf[base + 15];
+    e.block = block;
+    e.slot = slot;
+}
+
+fn ent_store(e: *Ent, buf: *int) {
+    let base = e.slot * 16;
+    let ended = false;
+    for i in 0..NAME_LEN {
+        if e.name[i] == 0 {
+            ended = true;
+        }
+        if ended {
+            buf[base + i] = 0;
+        } else {
+            buf[base + i] = e.name[i];
+        }
+    }
+    buf[base + 12] = e.typ;
+    buf[base + 13] = e.size;
+    buf[base + 14] = e.first;
+    buf[base + 15] = e.stamp;
+}
+
+fn ent_write(e: *Ent) -> bool {
+    if e.slot < 0 {
+        return true;
+    }
+    if !disk_read(e.block, dirbuf) {
+        return false;
+    }
+    ent_store(e, dirbuf);
+    return disk_write(e.block, dirbuf);
+}
+
+fn name_eq(buf: *int, base: int, name: *char) -> bool {
+    for i in 0..NAME_LEN {
+        let a = buf[base + i];
+        if a != name[i] {
+            return false;
+        }
+        if a == 0 {
+            return true;
+        }
+    }
+    return name[NAME_LEN] == 0;
+}
+
+fn dir_find(dir_first: int, name: *char, out: *Ent) -> bool {
+    let b = dir_first;
+    let guard = 0;
+    while b != 0 and b != FAT_END and guard < 64 {
+        if !disk_read(b, dirbuf) {
+            return false;
+        }
+        for s in 0..16 {
+            let base = s * 16;
+            if dirbuf[base + 12] != 0 and name_eq(dirbuf, base, name) {
+                ent_load(out, dirbuf, b, s);
+                return true;
+            }
+        }
+        b = fat[b];
+        guard += 1;
+    }
+    return false;
+}
+
+// 빈 자리를 찾아 항목을 넣습니다. 자리가 없으면 디렉터리에 블록을 하나 덧붙입니다.
+fn dir_add(dir_first: int, e: *Ent) -> int {
+    let b = dir_first;
+    let last = b;
+    while b != 0 and b != FAT_END {
+        if !disk_read(b, dirbuf) {
+            return E_IO;
+        }
+        for s in 0..16 {
+            if dirbuf[s * 16 + 12] == 0 {
+                e.block = b;
+                e.slot = s;
+                ent_store(e, dirbuf);
+                if !disk_write(b, dirbuf) {
+                    return E_IO;
+                }
+                return 0;
+            }
+        }
+        last = b;
+        b = fat[b];
+    }
+    let nb = block_alloc();
+    if nb == 0 {
+        return E_NOSPC;
+    }
+    fat_set(last, nb);
+    memset(dirbuf, 0, BLOCK);
+    e.block = nb;
+    e.slot = 0;
+    ent_store(e, dirbuf);
+    if !disk_write(nb, dirbuf) {
+        return E_IO;
+    }
+    fat_flush();
+    return 0;
+}
+
+// ── 경로 ──────────────────────────────────────────────────────
+// 상대 경로를 현재 디렉터리 기준의 절대 경로로 바꾸고 . 과 .. 을 정리합니다.
+fn path_norm(path: *char, out: *char) -> int {
+    let tmp: [char; 136];
+    let n = strlen(path);
+    if n > 64 {
+        return E_NAME;
+    }
+    if path[0] == '/' {
+        strcpy(tmp, path);
+    } else {
+        strcpy(tmp, cwd);
+        strcat(tmp, "/");
+        strcat(tmp, path);
+    }
+    out[0] = '/';
+    let len = 1;
+    let i = 0;
+    while tmp[i] != 0 {
+        while tmp[i] == '/' {
+            i += 1;
+        }
+        if tmp[i] == 0 {
+            break;
+        }
+        let start = i;
+        while tmp[i] != 0 and tmp[i] != '/' {
+            i += 1;
+        }
+        let clen = i - start;
+        if clen == 1 and tmp[start] == '.' {
+            continue;
+        }
+        if clen == 2 and tmp[start] == '.' and tmp[start + 1] == '.' {
+            while len > 1 and out[len - 1] != '/' {
+                len -= 1;
+            }
+            if len > 1 {
+                len -= 1;
+            }
+            continue;
+        }
+        if clen > NAME_LEN {
+            return E_NAME;
+        }
+        if len + clen + 1 >= PATH_MAX {
+            return E_NAME;
+        }
+        if len > 1 {
+            out[len] = '/';
+            len += 1;
+        }
+        for k in 0..clen {
+            out[len] = tmp[start + k];
+            len += 1;
+        }
+    }
+    out[len] = 0;
+    return 0;
+}
+
+fn root_ent(e: *Ent) {
+    e.name[0] = '/';
+    e.name[1] = 0;
+    e.typ = T_DIR;
+    e.size = 0;
+    e.first = fs_root;
+    e.stamp = 0;
+    e.block = 0;
+    e.slot = -1;
+}
+
+// 절대 경로 → 항목. 0이면 찾음, 음수면 오류.
+fn lookup(apath: *char, out: *Ent) -> int {
+    let comp: [char; 16];
+    root_ent(out);
+    let i = 0;
+    while apath[i] != 0 {
+        while apath[i] == '/' {
+            i += 1;
+        }
+        if apath[i] == 0 {
+            break;
+        }
+        let k = 0;
+        while apath[i] != 0 and apath[i] != '/' {
+            if k < 13 {
+                comp[k] = apath[i];
+                k += 1;
+            }
+            i += 1;
+        }
+        comp[k] = 0;
+        if out.typ != T_DIR {
+            return E_NOTDIR;
+        }
+        let first = out.first;
+        if !dir_find(first, comp, out) {
+            return E_NOENT;
+        }
+    }
+    return 0;
+}
+
+// "/a/b/c" → 부모 "/a/b" 와 이름 "c"
+fn path_split(apath: *char, parent: *char, name: *char) -> int {
+    let n = strlen(apath);
+    let cut = n - 1;
+    while cut > 0 and apath[cut] != '/' {
+        cut -= 1;
+    }
+    let nlen = n - cut - 1;
+    if nlen < 1 {
+        return E_INVAL;
+    }
+    if nlen > NAME_LEN {
+        return E_NAME;
+    }
+    for k in 0..nlen {
+        name[k] = apath[cut + 1 + k];
+    }
+    name[nlen] = 0;
+    if cut == 0 {
+        parent[0] = '/';
+        parent[1] = 0;
+    } else {
+        for k in 0..cut {
+            parent[k] = apath[k];
+        }
+        parent[cut] = 0;
+    }
+    return 0;
+}
+
+fn valid_name(name: *char) -> bool {
+    let n = strlen(name);
+    if n < 1 or n > NAME_LEN {
+        return false;
+    }
+    if streq(name, ".") or streq(name, "..") {
+        return false;
+    }
+    for i in 0..n {
+        let c = name[i];
+        if c <= ' ' or c == '/' or c >= 127 {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 새 파일이나 디렉터리를 만듭니다. out에 새 항목을 채웁니다.
+fn fs_create(apath: *char, typ: int, out: *Ent) -> int {
+    let ppath: [char; 64];
+    let name: [char; 16];
+    let r = path_split(apath, ppath, name);
+    if r != 0 {
+        return r;
+    }
+    if !valid_name(name) {
+        return E_NAME;
+    }
+    let parent: Ent;
+    r = lookup(ppath, &parent);
+    if r != 0 {
+        return r;
+    }
+    if parent.typ != T_DIR {
+        return E_NOTDIR;
+    }
+    let tmp: Ent;
+    if dir_find(parent.first, name, &tmp) {
+        return E_EXIST;
+    }
+    strcpy(out.name, name);
+    out.typ = typ;
+    out.size = 0;
+    out.first = 0;
+    out.stamp = fs_stamp;
+    fs_stamp += 1;
+    if typ == T_DIR {
+        let nb = block_alloc();
+        if nb == 0 {
+            return E_NOSPC;
+        }
+        memset(dirbuf, 0, BLOCK);
+        let dot: Ent;
+        strcpy(dot.name, ".");
+        dot.typ = T_DIR;
+        dot.size = 0;
+        dot.first = nb;
+        dot.stamp = 0;
+        dot.slot = 0;
+        ent_store(&dot, dirbuf);
+        strcpy(dot.name, "..");
+        dot.first = parent.first;
+        dot.slot = 1;
+        ent_store(&dot, dirbuf);
+        if !disk_write(nb, dirbuf) {
+            return E_IO;
+        }
+        out.first = nb;
+    }
+    r = dir_add(parent.first, out);
+    fat_flush();
+    return r;
+}
+
+fn dir_is_empty(first: int) -> bool {
+    let b = first;
+    while b != 0 and b != FAT_END {
+        if !disk_read(b, dirbuf) {
+            return false;
+        }
+        for s in 0..16 {
+            let base = s * 16;
+            if dirbuf[base + 12] != 0 {
+                let dot = dirbuf[base] == '.' and (dirbuf[base + 1] == 0 or (dirbuf[base + 1] == '.' and dirbuf[base + 2] == 0));
+                if !dot {
+                    return false;
+                }
+            }
+        }
+        b = fat[b];
+    }
+    return true;
+}
+
+fn is_prefix_path(dir: *char, path: *char) -> bool {
+    let n = strlen(dir);
+    if !starts_with(path, dir) {
+        return false;
+    }
+    return path[n] == 0 or path[n] == '/' or n == 1;
+}
+
+fn fs_unlink(path: *char) -> int {
+    let apath: [char; 64];
+    let r = path_norm(path, apath);
+    if r != 0 {
+        return r;
+    }
+    let e: Ent;
+    r = lookup(apath, &e);
+    if r != 0 {
+        return r;
+    }
+    if e.slot < 0 {
+        return E_BUSY;
+    }
+    if e.typ == T_DIR {
+        if is_prefix_path(apath, cwd) {
+            return E_BUSY;
+        }
+        if !dir_is_empty(e.first) {
+            return E_NOTEMPTY;
+        }
+    }
+    for i in 0..NFILES {
+        if files[i].used and files[i].ent.block == e.block and files[i].ent.slot == e.slot {
+            return E_BUSY;
+        }
+    }
+    chain_free(e.first);
+    e.typ = 0;
+    e.name[0] = 0;
+    e.size = 0;
+    e.first = 0;
+    if !ent_write(&e) {
+        return E_IO;
+    }
+    fat_flush();
+    return 0;
+}
+
+fn fs_mkdir(path: *char) -> int {
+    let apath: [char; 64];
+    let r = path_norm(path, apath);
+    if r != 0 {
+        return r;
+    }
+    let e: Ent;
+    return fs_create(apath, T_DIR, &e);
+}
+
+fn fs_chdir(path: *char) -> int {
+    let apath: [char; 64];
+    let r = path_norm(path, apath);
+    if r != 0 {
+        return r;
+    }
+    let e: Ent;
+    r = lookup(apath, &e);
+    if r != 0 {
+        return r;
+    }
+    if e.typ != T_DIR {
+        return E_NOTDIR;
+    }
+    strcpy(cwd, apath);
+    return 0;
+}
+
+fn fs_rename(from: *char, to: *char) -> int {
+    let a: [char; 64];
+    let b: [char; 64];
+    let r = path_norm(from, a);
+    if r != 0 {
+        return r;
+    }
+    r = path_norm(to, b);
+    if r != 0 {
+        return r;
+    }
+    let e: Ent;
+    r = lookup(a, &e);
+    if r != 0 {
+        return r;
+    }
+    if e.slot < 0 {
+        return E_BUSY;
+    }
+    if e.typ == T_DIR and is_prefix_path(a, cwd) {
+        return E_BUSY;                    // 현재 디렉터리(또는 그 조상)는 옮길 수 없습니다
+    }
+    // 대상이 디렉터리면 그 안으로 옮깁니다 (mv a.txt /home)
+    let d: Ent;
+    if lookup(b, &d) == 0 {
+        if d.typ != T_DIR {
+            return E_EXIST;
+        }
+        if strlen(b) + strlen(e.name) + 2 > PATH_MAX {
+            return E_NAME;
+        }
+        if strlen(b) > 1 {
+            strcat(b, "/");
+        }
+        strcat(b, e.name);
+        if lookup(b, &d) == 0 {
+            return E_EXIST;
+        }
+    }
+    if e.typ == T_DIR and is_prefix_path(a, b) {
+        return E_INVAL;                   // 디렉터리를 자기 안으로 옮길 수는 없습니다
+    }
+    let ne: Ent;
+    r = fs_create(b, T_FILE, &ne);
+    if r != 0 {
+        return r;
+    }
+    ne.typ = e.typ;
+    ne.size = e.size;
+    ne.first = e.first;
+    ne.stamp = e.stamp;
+    if !ent_write(&ne) {
+        return E_IO;
+    }
+    // 디렉터리를 옮겼다면 그 안의 ".."가 새 부모를 가리키게 합니다
+    if e.typ == T_DIR {
+        let pp: [char; 64];
+        let nm: [char; 16];
+        path_split(b, pp, nm);
+        let parent: Ent;
+        lookup(pp, &parent);
+        if disk_read(e.first, dirbuf) {
+            dirbuf[16 + 14] = parent.first;
+            disk_write(e.first, dirbuf);
+        }
+    }
+    e.typ = 0;
+    e.name[0] = 0;
+    if !ent_write(&e) {
+        return E_IO;
+    }
+    fat_flush();
+    return 0;
+}
+
+// ── 파일 서술자 ───────────────────────────────────────────────
+fn fd_flush(f: *File) -> bool {
+    if f.dirty {
+        f.dirty = false;
+        return disk_write(f.cur_block, f.buf);
+    }
+    return true;
+}
+
+// 파일의 index번째 블록의 디스크 번호. create면 모자란 블록을 이어 붙입니다.
+fn fd_block(f: *File, index: int, create: bool) -> int {
+    if f.ent.first == 0 {
+        if !create {
+            return 0;
+        }
+        let nb = block_alloc();
+        if nb == 0 {
+            return 0;
+        }
+        f.ent.first = nb;
+    }
+    let b = f.ent.first;
+    let i = 0;
+    if f.cur_index >= 0 and index >= f.cur_index {
+        b = f.cur_block;
+        i = f.cur_index;
+    }
+    while i < index {
+        let next = fat[b];
+        if next == FAT_END or next == 0 {
+            if !create {
+                return 0;
+            }
+            let nb = block_alloc();
+            if nb == 0 {
+                return 0;
+            }
+            fat_set(b, nb);
+            next = nb;
+        }
+        b = next;
+        i += 1;
+    }
+    return b;
+}
+
+fn fd_load(f: *File, index: int, create: bool) -> bool {
+    if f.cur_index == index {
+        return true;
+    }
+    if !fd_flush(f) {
+        return false;
+    }
+    let b = fd_block(f, index, create);
+    if b == 0 {
+        return false;
+    }
+    if index * BLOCK >= f.ent.size {
+        memset(f.buf, 0, BLOCK);
+    } else if !disk_read(b, f.buf) {
+        return false;
+    }
+    f.cur_index = index;
+    f.cur_block = b;
+    return true;
+}
+
+fn fs_open(path: *char, mode: int) -> int {
+    if mode < 1 or mode > 3 {
+        return E_INVAL;
+    }
+    let apath: [char; 64];
+    let r = path_norm(path, apath);
+    if r != 0 {
+        return r;
+    }
+    let fd = -1;
+    for i in 0..NFILES {
+        if !files[i].used and fd < 0 {
+            fd = i;
+        }
+    }
+    if fd < 0 {
+        return E_MFILE;
+    }
+    let f = &files[fd];
+    r = lookup(apath, &f.ent);
+    if r == 0 {
+        if f.ent.typ == T_DIR {
+            return E_ISDIR;
+        }
+        // 같은 파일을 쓰기로 여는 것은 한 번에 하나만 허용합니다
+        for i in 0..NFILES {
+            if files[i].used and files[i].ent.block == f.ent.block and files[i].ent.slot == f.ent.slot and (mode != 1 or files[i].mode != 1) {
+                return E_BUSY;
+            }
+        }
+    }
+    if mode == 1 {
+        if r != 0 {
+            return r;
+        }
+    } else if r == E_NOENT {
+        r = fs_create(apath, T_FILE, &f.ent);
+        if r != 0 {
+            return r;
+        }
+    } else if r != 0 {
+        return r;
+    } else if mode == 2 {
+        chain_free(f.ent.first);
+        f.ent.first = 0;
+        f.ent.size = 0;
+        if !ent_write(&f.ent) {
+            return E_IO;
+        }
+        fat_flush();
+    }
+    f.buf = malloc(BLOCK) as *int;
+    if f.buf == null {
+        return E_NOSPC;
+    }
+    f.used = true;
+    f.mode = mode;
+    f.pos = 0;
+    if mode == 3 {
+        f.pos = f.ent.size;
+    }
+    f.cur_index = -1;
+    f.cur_block = 0;
+    f.dirty = false;
+    return fd;
+}
+
+fn fd_get(fd: int) -> *File {
+    if fd < 0 or fd >= NFILES {
+        return null;
+    }
+    if !files[fd].used {
+        return null;
+    }
+    return &files[fd];
+}
+
+fn fs_read(fd: int, buf: *int, n: int) -> int {
+    let f = fd_get(fd);
+    if f == null or f.mode != 1 {
+        return E_BADF;
+    }
+    let done = 0;
+    while done < n and f.pos < f.ent.size {
+        let index = f.pos >> 8;
+        let off = f.pos & 255;
+        if !fd_load(f, index, false) {
+            break;
+        }
+        let k = min(BLOCK - off, min(n - done, f.ent.size - f.pos));
+        memcpy(buf + done, f.buf + off, k);
+        f.pos += k;
+        done += k;
+    }
+    return done;
+}
+
+fn fs_write(fd: int, buf: *int, n: int) -> int {
+    let f = fd_get(fd);
+    if f == null or f.mode == 1 {
+        return E_BADF;
+    }
+    let done = 0;
+    while done < n and f.pos < MAX_FILE {
+        let index = f.pos >> 8;
+        let off = f.pos & 255;
+        if !fd_load(f, index, true) {
+            break;
+        }
+        let k = min(BLOCK - off, min(n - done, MAX_FILE - f.pos));
+        memcpy(f.buf + off, buf + done, k);
+        f.dirty = true;
+        f.pos += k;
+        done += k;
+        if f.pos > f.ent.size {
+            f.ent.size = f.pos;
+        }
+    }
+    if done < n and done == 0 {
+        return E_NOSPC;
+    }
+    return done;
+}
+
+fn fs_seek(fd: int, pos: int) -> int {
+    let f = fd_get(fd);
+    if f == null {
+        return E_BADF;
+    }
+    f.pos = clamp(pos, 0, f.ent.size);
+    return f.pos;
+}
+
+fn fs_close(fd: int) -> int {
+    let f = fd_get(fd);
+    if f == null {
+        return E_BADF;
+    }
+    let ok = fd_flush(f);
+    if f.mode != 1 {
+        f.ent.stamp = fs_stamp;
+        fs_stamp += 1;
+        ok = ent_write(&f.ent) and ok;
+        fat_flush();
+    }
+    free(f.buf);
+    f.used = false;
+    if !ok {
+        return E_IO;
+    }
+    return 0;
+}
+
+fn open_count() -> int {
+    let n = 0;
+    for i in 0..NFILES {
+        if files[i].used {
+            n += 1;
+        }
+    }
+    return n;
+}
+
+// index번째 항목(., .. 제외)을 out에. 있으면 1, 끝이면 0, 오류면 음수.
+fn fs_readdir(path: *char, index: int, out: *Ent) -> int {
+    let apath: [char; 64];
+    let r = path_norm(path, apath);
+    if r != 0 {
+        return r;
+    }
+    let d: Ent;
+    r = lookup(apath, &d);
+    if r != 0 {
+        return r;
+    }
+    if d.typ != T_DIR {
+        return E_NOTDIR;
+    }
+    let b = d.first;
+    let count = 0;
+    while b != 0 and b != FAT_END {
+        if !disk_read(b, dirbuf) {
+            return E_IO;
+        }
+        for s in 0..16 {
+            let base = s * 16;
+            if dirbuf[base + 12] != 0 {
+                let dot = dirbuf[base] == '.' and (dirbuf[base + 1] == 0 or (dirbuf[base + 1] == '.' and dirbuf[base + 2] == 0));
+                if !dot {
+                    if count == index {
+                        ent_load(out, dirbuf, b, s);
+                        return 1;
+                    }
+                    count += 1;
+                }
+            }
+        }
+        b = fat[b];
+    }
+    return 0;
+}
+
+fn fs_stat(path: *char, out: *Ent) -> int {
+    let apath: [char; 64];
+    let r = path_norm(path, apath);
+    if r != 0 {
+        return r;
+    }
+    return lookup(apath, out);
+}

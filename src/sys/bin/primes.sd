@@ -1,0 +1,82 @@
+// ═══ primes — 에라토스테네스의 체 ═════════════════════════════════════
+// 2부터 N까지의 수를 늘어놓고, 아직 지워지지 않은 가장 작은 수 p를 소수로
+// 남긴 뒤 p의 배수(p², p²+p, …)를 모두 지웁니다. p²이 N보다 커지면 남은
+// 수가 모두 소수입니다.
+//   사용법: primes       1000까지
+//           primes N     N까지 (N ≤ 20000)
+
+let composite: [bool; 20001];
+
+fn main() -> int {
+    let args: [char; 32];
+    get_args(args, 32);
+    let n = 1000;
+    if args[0] != 0 {
+        n = atoi(args);
+        if n < 2 or n > 20000 {
+            println("primes: N must be between 2 and 20000");
+            return 1;
+        }
+    }
+    let start = ticks();
+    let limit = isqrt(n as uint) as int;
+    for p in 2..=limit {
+        if !composite[p] {
+            let m = p * p;
+            while m <= n {
+                composite[m] = true;
+                m += p;
+            }
+        }
+    }
+    let count = 0;
+    let col = 0;
+    let show = n <= 2000;
+    let last: [int; 8];
+    for i in 2..=n {
+        if !composite[i] {
+            last[count & 7] = i;
+            count += 1;
+            if show {
+                let w = 1;
+                let v = i;
+                while v >= 10 {
+                    v = v / 10;
+                    w += 1;
+                }
+                for k in w..6 {
+                    putc(' ');
+                }
+                print_int(i);
+                col += 1;
+                if col == 12 {
+                    newline();
+                    col = 0;
+                }
+            }
+        }
+    }
+    if col != 0 {
+        newline();
+    }
+    if !show {
+        print("largest primes: ");
+        let k = max(count - 8, 0);
+        while k < count {
+            print_int(last[k & 7]);
+            putc(' ');
+            k += 1;
+        }
+        newline();
+    }
+    set_color(14, 0);
+    print_int(count);
+    print(" primes up to ");
+    print_int(n);
+    set_color(7, 0);
+    print("  (");
+    print_int(ticks() - start);
+    println(" ticks)");
+    set_color(15, 0);
+    return 0;
+}

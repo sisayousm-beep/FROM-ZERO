@@ -1,0 +1,916 @@
+// ═══ DAWN 커널 — 시작, 인터럽트 표, 시스템 호출, 프로그램 실행 ══════
+// 부트 ROM이 이 커널을 디스크 블록 1~에서 읽어 0x0410에 올리고 이곳의
+// 시작 코드(crt0)로 뛰어듭니다. 커널은 커널 모드(특권 모드)로 돌고,
+// 사용자 프로그램은 0x6000 위에서 사용자 모드로 돕니다. 사용자 모드에서는
+// IN/OUT 같은 특권 명령과 0x6000 아래 메모리 접근이 CPU에 의해 막히므로,
+// 프로그램은 SYS 명령(시스템 호출)으로 커널에 일을 부탁해야 합니다.
+//
+// 화면 글꼴은 ASCII뿐이라 화면에 나오는 메시지는 영어로 씁니다.
+import io;
+import fs;
+
+const VERSION = 0x0100;
+const USER_BASE = 0x6000;
+const USER_TOP = 0xE000;       // 사용자 스택의 꼭대기 (그림 메모리 바로 아래)
+const USER_HEAP_MAX = 0xD000;  // 힙이 넘지 못하는 선: 스택 몫 4K워드를 남깁니다
+const EXE_MAGIC = 0x5A50;      // 실행 파일 서명 'ZP'
+
+const EXIT_EXEC = -32000;      // run_user가 돌려주는 특별한 값: exec 요청
+const EXIT_FAULT = -128;       // -128 - 원인 = 오류로 강제 종료
+const EXIT_BREAK = -127;       // Ctrl+C로 중단
+const NO_EXIT = -30000;        // 아직 끝난 자식 프로그램이 없음
+
+const NSYS = 40;
+const MAX_DEPTH = 4;
+const HIST_N = 16;
+const HIST_LEN = 64;
+
+// ── 커널 상태 ─────────────────────────────────────────────────
+let kctx_sp: int = 0;          // run_user에 들어갈 때의 커널 스택 위치
+let kctx_pc: int = 0;          // 사용자 프로그램이 끝나면 돌아올 주소
+let user_running: bool = false;
+let user_end: int = 0;         // 프로그램 이미지 + BSS의 끝
+let user_brk: int = 0;         // 사용자 힙의 현재 끝
+let prog_path: [char; 64];
+let prog_args: [char; 128];
+let next_path: [char; 64];
+let next_args: [char; 128];
+let stack_paths: [char; 256];  // exec로 잠시 비켜 준 부모 프로그램들 (깊이 4)
+let stack_depth: int = 0;
+let last_exit: int = NO_EXIT;
+let programs_run: int = 0;
+let syscall_count: uint = 0;
+let fault_count: int = 0;
+let boot_cycles: uint = 0;
+let hist: [char; 1024];        // 셸 명령 기록 16줄 (셸이 다시 적재되어도 남도록 커널이 보관)
+let hist_n: int = 0;
+let hist_next: int = 0;
+let sys_table: [fn(int, int, int) -> int; 40];
+
+// ── 오류 메시지 ───────────────────────────────────────────────
+fn err_str(e: int) -> *char {
+    if e == E_NOENT { return "no such file or directory"; }
+    if e == E_EXIST { return "already exists"; }
+    if e == E_NOTDIR { return "not a directory"; }
+    if e == E_ISDIR { return "is a directory"; }
+    if e == E_NOSPC { return "no space left"; }
+    if e == E_BADF { return "bad file descriptor"; }
+    if e == E_INVAL { return "invalid argument"; }
+    if e == E_FAULT { return "bad address"; }
+    if e == E_MFILE { return "too many open files"; }
+    if e == E_NOTEMPTY { return "directory not empty"; }
+    if e == E_NOEXEC { return "not an executable"; }
+    if e == E_NAME { return "bad name"; }
+    if e == E_IO { return "disk error"; }
+    if e == E_BUSY { return "busy"; }
+    return "error";
+}
+
+fn fault_name(cause: int) -> *char {
+    if cause == 1 { return "ILLEGAL INSTRUCTION"; }
+    if cause == 2 { return "PRIVILEGED INSTRUCTION"; }
+    if cause == 3 { return "PROTECTION (kernel memory)"; }
+    if cause == 4 { return "BUS (write to ROM)"; }
+    if cause == 6 { return "BREAKPOINT"; }
+    return "UNEXPECTED TRAP";
+}
+
+// ── 사용자 모드로 들어가고 나오기 ─────────────────────────────
+// run_user: 커널의 스택 위치를 기억해 두고, IRET으로 사용자 모드에 들어갑니다.
+// IRET은 스택에서 PC와 FLAGS를 꺼내므로, FLAGS(사용자 모드 U + 인터럽트 IE)와
+// 진입점을 차례로 넣어 둡니다. 프로그램이 끝나면 exit_to_kernel이 기억해 둔
+// 스택으로 되돌아와 @back부터 이어서 실행합니다.
+fn run_user(entry: int, usp: int) -> int {
+    let code = 0;
+    user_running = true;
+    asm {
+        "PUSH FP"
+        "MOV  R0, @back"
+        "ST   {kctx_pc}, R0"
+        "ST   {kctx_sp}, SP"
+        "LD   R0, {usp}"
+        "MTSR USP, R0"  // 사용자 모드에서 쓸 스택 포인터
+        "MOV  R0, 0x30"  // FLAGS = U(32) | IE(16)
+        "PUSH R0"
+        "LD   R0, {entry}"
+        "PUSH R0"
+        "MOV  R0, 0"
+        "MOV  R1, 0"
+        "MOV  R2, 0"
+        "MOV  R3, 0"
+        "MOV  R4, 0"
+        "MOV  R5, 0"
+        "MOV  FP, 0"
+        "IRET"  // ← 여기서 사용자 프로그램으로 넘어갑니다
+        "@back:"
+        "POP  FP"
+        "ST   {code}, R0"
+    }
+    user_running = false;
+    return code;
+}
+
+// 시스템 호출이나 오류 처리 중에 불러, 사용자 프로그램을 끝내고 run_user로 돌아갑니다.
+fn exit_to_kernel(code: int) {
+    asm {
+        "LD   R0, {code}"
+        "LD   R1, {kctx_pc}"
+        "LD   SP, {kctx_sp}"
+        "JMP  R1"
+    }
+}
+
+// Ctrl+C: 키보드 인터럽트 처리기가 부릅니다.
+fn on_break() {
+    if user_running {
+        kbd_head = kbd_tail;
+        print("^C\n");
+        exit_to_kernel(EXIT_BREAK);
+    }
+}
+
+// ── 트랩 입구 (어셈블리) ──────────────────────────────────────
+// CPU는 트랩 때 FLAGS와 PC를 커널 스택에 넣고 커널 모드로 바꾼 뒤
+// 0x0400 + 벡터 번호에 적힌 주소로 뜁니다. 여기서 나머지 레지스터를
+// 저장하고, 저장된 묶음(프레임)의 주소를 SEED 함수에 넘깁니다.
+//   frame[0..5] = R0..R5, frame[6] = FP, frame[7] = PC, frame[8] = FLAGS
+asm {
+    "__sys_entry:"
+    "    PUSH FP"
+    "    PUSH R5"
+    "    PUSH R4"
+    "    PUSH R3"
+    "    PUSH R2"
+    "    PUSH R1"
+    "    PUSH R0"
+    "    MOV  R0, SP"
+    "    PUSH R0"
+    "    CALL k_syscall"
+    "    ADD  SP, 1"
+    "    ST   [SP], R0          ; 결과를 저장된 R0 자리에"
+    "    POP  R0"
+    "    POP  R1"
+    "    POP  R2"
+    "    POP  R3"
+    "    POP  R4"
+    "    POP  R5"
+    "    POP  FP"
+    "    IRET"
+    "__fault_entry:"
+    "    PUSH FP"
+    "    PUSH R5"
+    "    PUSH R4"
+    "    PUSH R3"
+    "    PUSH R2"
+    "    PUSH R1"
+    "    PUSH R0"
+    "    MOV  R0, SP"
+    "    PUSH R0"
+    "    CALL k_fault"
+    "    ADD  SP, 1"
+    "    POP  R0"
+    "    POP  R1"
+    "    POP  R2"
+    "    POP  R3"
+    "    POP  R4"
+    "    POP  R5"
+    "    POP  FP"
+    "    IRET"
+    "__rt_divzero:"
+    "    JMP  kernel_divzero"
+}
+
+fn kernel_divzero() {
+    panic("division by zero inside the kernel");
+}
+
+fn install_ivt() -> int {
+    asm {
+        "MOV  R0, __fault_entry"
+        "MOV  R1, 0x0400"
+        "MOV  R2, 16"
+        "@iv_fill:"
+        "ST   [R1], R0"
+        "ADD  R1, 1"
+        "SUB  R2, 1"
+        "JNZ  @iv_fill"
+        "MOV  R0, __sys_entry"
+        "ST   [0x0405], R0"
+        "MOV  R0, irq_timer"
+        "ST   [0x0408], R0"
+        "MOV  R0, irq_kbd"
+        "ST   [0x0409], R0"
+    }
+    return 16;
+}
+
+fn k_fault(f: *int) {
+    let cause = __mfsr(3);
+    let addr = __mfsr(4);
+    let pc = f[7];
+    let flags = f[8];
+    fault_count += 1;
+    if flags & 32 != 0 {
+        // 사용자 프로그램의 잘못: 그 프로그램만 끝냅니다.
+        set_color(15, 4);
+        print("\n program crashed: ");
+        print(fault_name(cause));
+        print(" at PC=");
+        print_hex(pc as uint);
+        if cause == 3 or cause == 4 {
+            print(" address=");
+            print_hex(addr as uint);
+        }
+        print(" ");
+        set_color(15, 0);
+        newline();
+        exit_to_kernel(EXIT_FAULT - cause);
+    }
+    // 커널 자신의 잘못: 더 진행할 수 없습니다.
+    print("\n");
+    print(fault_name(cause));
+    print(" in kernel at PC=");
+    print_hex(pc as uint);
+    print(" address=");
+    print_hex(addr as uint);
+    panic("kernel fault");
+}
+
+// ── 사용자 메모리 검사 ────────────────────────────────────────
+// 사용자가 넘긴 주소는 반드시 0x6000 이상이어야 하고 64K를 넘어가면 안 됩니다.
+fn user_ok(p: int, n: int) -> bool {
+    let u = p as uint;
+    if u < USER_BASE or n < 0 {
+        return false;
+    }
+    let room = (0 as uint) - u;        // 0x10000 - u
+    return (n as uint) <= room;
+}
+
+// 사용자 문자열을 커널 버퍼로 복사합니다. 길이 또는 음수 오류.
+fn copy_in_str(dst: *char, src: int, max: int) -> int {
+    if (src as uint) < USER_BASE {
+        return E_FAULT;
+    }
+    let i = 0;
+    while i < max {
+        let a = (src as uint) + (i as uint);
+        if a < USER_BASE {
+            return E_FAULT;              // 주소가 한 바퀴 돌았습니다
+        }
+        let c = *(a as *char);
+        dst[i] = c;
+        if c == 0 {
+            return i;
+        }
+        i += 1;
+    }
+    dst[max - 1] = 0;
+    return E_NAME;
+}
+
+fn copy_out_str(dst: int, max: int, src: *char) -> int {
+    let n = strlen(src);
+    if max <= 0 or !user_ok(dst, max) {
+        return E_FAULT;
+    }
+    if n > max - 1 {
+        n = max - 1;
+    }
+    let d = dst as *char;
+    for i in 0..n {
+        d[i] = src[i];
+    }
+    d[n] = 0;
+    return n;
+}
+
+// ── 프로그램 적재 ─────────────────────────────────────────────
+// 실행 파일 머리 4워드: 서명 0x5A50, 이미지 크기, 진입점, BSS 크기.
+fn check_header(h: *int, file_size: int) -> int {
+    if h[0] != EXE_MAGIC {
+        return E_NOEXEC;
+    }
+    let size = h[1] as uint;
+    let entry = h[2] as uint;
+    let bss = h[3] as uint;
+    if size < 5 or size != (file_size as uint) {
+        return E_NOEXEC;
+    }
+    if entry < USER_BASE + 4 or entry >= USER_BASE + size {
+        return E_NOEXEC;
+    }
+    if size + bss > USER_HEAP_MAX - USER_BASE {
+        return E_NOSPC;
+    }
+    return 0;
+}
+
+fn check_program(path: *char) -> int {
+    let fd = fs_open(path, 1);
+    if fd < 0 {
+        return fd;
+    }
+    let h: [int; 4];
+    let n = fs_read(fd, h, 4);
+    let size = files[fd].ent.size;
+    fs_close(fd);
+    if n != 4 {
+        return E_NOEXEC;
+    }
+    return check_header(h, size);
+}
+
+// 성공하면 진입점 주소, 실패하면 음수 오류.
+fn load_program(path: *char) -> int {
+    let fd = fs_open(path, 1);
+    if fd < 0 {
+        return fd;
+    }
+    let h = USER_BASE as *int;
+    let n = fs_read(fd, h, 4);
+    let r = E_NOEXEC;
+    if n == 4 {
+        r = check_header(h, files[fd].ent.size);
+    }
+    if r != 0 {
+        fs_close(fd);
+        return r;
+    }
+    let size = h[1];
+    let entry = h[2];
+    let bss = h[3];
+    n = fs_read(fd, h + 4, size - 4);
+    fs_close(fd);
+    if n != size - 4 {
+        return E_IO;
+    }
+    memset(h + size, 0, bss);
+    user_end = USER_BASE + size + bss;
+    user_brk = user_end;
+    return entry;
+}
+
+// 프로그램이 끝난 뒤 정리: 열린 파일 닫기, 화면 모드와 색 되돌리기.
+fn after_program() {
+    for i in 0..NFILES {
+        if files[i].used {
+            fs_close(i);
+        }
+    }
+    set_display(1);
+    set_color(15, 0);
+    __out(0x29, 0);
+}
+
+// ── 시스템 호출들 ─────────────────────────────────────────────
+// 모두 (a, b, c) 세 정수를 받습니다: 사용자의 R1, R2, R3.
+fn sys_bad(a: int, b: int, c: int) -> int {
+    return E_INVAL;
+}
+
+fn sys_exit(code: int, b: int, c: int) -> int {
+    exit_to_kernel(code);
+    return 0;
+}
+
+fn sys_putc(ch: int, b: int, c: int) -> int {
+    putc(ch as char);
+    return 0;
+}
+
+fn sys_getc(a: int, b: int, c: int) -> int {
+    return getc() as int;
+}
+
+// write(문자열, 길이): 길이가 음수면 0을 만날 때까지.
+fn sys_write(p: int, n: int, c: int) -> int {
+    if (p as uint) < USER_BASE {
+        return E_FAULT;
+    }
+    let s = p as *char;
+    let limit = (0 as uint) - (p as uint);
+    let count = 0;
+    while (count as uint) < limit and (n < 0 or count < n) {
+        let ch = s[count];
+        if n < 0 and ch == 0 {
+            break;
+        }
+        putc(ch);
+        count += 1;
+    }
+    return count;
+}
+
+fn sys_poll_key(a: int, b: int, c: int) -> int {
+    return poll_key();
+}
+
+fn sys_keys(a: int, b: int, c: int) -> int {
+    return keys();
+}
+
+fn sys_ticks(a: int, b: int, c: int) -> int {
+    return k_ticks;
+}
+
+fn sys_open(path: int, mode: int, c: int) -> int {
+    let p: [char; 64];
+    let r = copy_in_str(p, path, 64);
+    if r < 0 {
+        return r;
+    }
+    return fs_open(p, mode);
+}
+
+fn sys_close(fd: int, b: int, c: int) -> int {
+    return fs_close(fd);
+}
+
+fn sys_read(fd: int, buf: int, n: int) -> int {
+    if !user_ok(buf, n) {
+        return E_FAULT;
+    }
+    return fs_read(fd, buf as *int, n);
+}
+
+fn sys_fwrite(fd: int, buf: int, n: int) -> int {
+    if !user_ok(buf, n) {
+        return E_FAULT;
+    }
+    return fs_write(fd, buf as *int, n);
+}
+
+fn sys_unlink(path: int, b: int, c: int) -> int {
+    let p: [char; 64];
+    let r = copy_in_str(p, path, 64);
+    if r < 0 {
+        return r;
+    }
+    return fs_unlink(p);
+}
+
+fn sys_mkdir(path: int, b: int, c: int) -> int {
+    let p: [char; 64];
+    let r = copy_in_str(p, path, 64);
+    if r < 0 {
+        return r;
+    }
+    return fs_mkdir(p);
+}
+
+fn sys_chdir(path: int, b: int, c: int) -> int {
+    let p: [char; 64];
+    let r = copy_in_str(p, path, 64);
+    if r < 0 {
+        return r;
+    }
+    return fs_chdir(p);
+}
+
+fn sys_getcwd(buf: int, max: int, c: int) -> int {
+    return copy_out_str(buf, max, cwd);
+}
+
+// readdir(경로, 번호, 결과): 결과 15워드 = 이름 13 + 종류 + 크기
+fn sys_readdir(path: int, index: int, out: int) -> int {
+    let p: [char; 64];
+    let r = copy_in_str(p, path, 64);
+    if r < 0 {
+        return r;
+    }
+    if !user_ok(out, 15) {
+        return E_FAULT;
+    }
+    let e: Ent;
+    r = fs_readdir(p, index, &e);
+    if r == 1 {
+        let o = out as *int;
+        for i in 0..13 {
+            o[i] = e.name[i];
+        }
+        o[13] = e.typ;
+        o[14] = e.size;
+    }
+    return r;
+}
+
+// exec(경로, 인자): 지금 프로그램은 잠시 비켜 주고(끝나면 디스크에서 다시
+// 적재됨) 새 프로그램을 실행합니다. 성공하면 돌아오지 않습니다.
+fn sys_exec(path: int, args: int, c: int) -> int {
+    let p: [char; 64];
+    let a: [char; 128];
+    let apath: [char; 64];
+    let r = copy_in_str(p, path, 64);
+    if r < 0 {
+        return r;
+    }
+    a[0] = 0;
+    if args != 0 {
+        r = copy_in_str(a, args, 128);
+        if r < 0 {
+            return r;
+        }
+    }
+    r = path_norm(p, apath);
+    if r < 0 {
+        return r;
+    }
+    r = check_program(apath);
+    if r < 0 {
+        return r;
+    }
+    if stack_depth >= MAX_DEPTH {
+        return E_BUSY;
+    }
+    strcpy(&stack_paths[stack_depth * 64], prog_path);
+    stack_depth += 1;
+    strcpy(next_path, apath);
+    strcpy(next_args, a);
+    exit_to_kernel(EXIT_EXEC);
+    return 0;
+}
+
+// sysinfo(결과, 칸 수): 결과에 시스템 정보를 채웁니다. (번호는 io_dawn.sd 참고)
+fn sys_sysinfo(out: int, n: int, c: int) -> int {
+    let info: [int; 24];
+    let end = 0;
+    let bss_end = 0;
+    asm "MOV R0, __end\n ST {end}, R0\n MOV R0, __bss_end\n ST {bss_end}, R0";
+    let hs: [int; 4];
+    heap_stats(hs);
+    info[0] = VERSION;
+    info[1] = __in(0x3C);               // CPU 식별값
+    info[2] = __in(0x3D);               // 메모리 크기 (K워드)
+    info[3] = 0x0410;                   // 커널 시작
+    info[4] = end;                      // 커널 이미지 끝
+    info[5] = bss_end;                  // 커널 BSS 끝 = 커널 힙 시작
+    info[6] = k_brk;                    // 커널 힙 현재 끝
+    info[7] = KHEAP_END;                // 커널 힙 한계 / 커널 스택 바닥
+    info[8] = USER_BASE;
+    info[9] = user_end;
+    info[10] = user_brk;
+    info[11] = USER_TOP;
+    info[12] = disk_blocks;
+    info[13] = fs_free;
+    info[14] = k_ticks;
+    info[15] = HZ;
+    info[16] = disk_reads;
+    info[17] = disk_writes;
+    info[18] = programs_run;
+    info[19] = syscall_count as int;
+    info[20] = hs[1];                   // 커널 힙 사용 중
+    info[21] = open_count();
+    info[22] = fault_count;
+    info[23] = stack_depth;
+    if n > 24 {
+        n = 24;
+    }
+    if !user_ok(out, n) {
+        return E_FAULT;
+    }
+    let o = out as *int;
+    for i in 0..n {
+        o[i] = info[i];
+    }
+    return n;
+}
+
+fn sys_sbrk(n: int, b: int, c: int) -> int {
+    if n < 0 or (user_brk as uint) + (n as uint) > USER_HEAP_MAX {
+        return 0;
+    }
+    let old = user_brk;
+    user_brk += n;
+    return old;
+}
+
+fn sys_set_display(mode: int, b: int, c: int) -> int {
+    set_display(mode);
+    return 0;
+}
+
+fn sys_clear(a: int, b: int, c: int) -> int {
+    clear_screen();
+    return 0;
+}
+
+fn sys_set_color(fg: int, bg: int, c: int) -> int {
+    set_color(fg, bg);
+    return 0;
+}
+
+fn sys_goto_xy(x: int, y: int, c: int) -> int {
+    goto_xy(x, y);
+    return 0;
+}
+
+fn sys_rand(a: int, b: int, c: int) -> int {
+    return rand();
+}
+
+fn sys_sleep(n: int, b: int, c: int) -> int {
+    let start = k_ticks;
+    while k_ticks - start < n {
+        idle();
+    }
+    return 0;
+}
+
+// 다음 타이머 틱(1/60초)까지 기다립니다. 게임의 박자에 씁니다.
+fn sys_wait_tick(a: int, b: int, c: int) -> int {
+    let t = k_ticks;
+    while k_ticks == t {
+        idle();
+    }
+    return k_ticks;
+}
+
+fn sys_reboot(mode: int, b: int, c: int) -> int {
+    after_program();
+    print("\nDAWN: ");
+    if mode == 1 {
+        print("power off.\n");
+        __out(0x3F, 1);
+    } else {
+        print("restarting...\n");
+        __out(0x3F, 2);
+    }
+    while true {
+        __halt();
+    }
+    return 0;
+}
+
+// stat(경로, 결과): 결과 4워드 = 종류, 크기, 첫 블록, 시각 도장
+fn sys_stat(path: int, out: int, c: int) -> int {
+    let p: [char; 64];
+    let r = copy_in_str(p, path, 64);
+    if r < 0 {
+        return r;
+    }
+    if !user_ok(out, 4) {
+        return E_FAULT;
+    }
+    let e: Ent;
+    r = fs_stat(p, &e);
+    if r == 0 {
+        let o = out as *int;
+        o[0] = e.typ;
+        o[1] = e.size;
+        o[2] = e.first;
+        o[3] = e.stamp;
+    }
+    return r;
+}
+
+fn sys_palette(index: int, rgb: int, c: int) -> int {
+    __out(0x24, index & 15);
+    __out(0x25, rgb & 0xFFF);
+    return 0;
+}
+
+fn sys_beep(freq: int, ms: int, c: int) -> int {
+    __out(0x28, freq);
+    __out(0x29, ms);
+    return 0;
+}
+
+fn sys_get_args(buf: int, max: int, c: int) -> int {
+    return copy_out_str(buf, max, prog_args);
+}
+
+fn sys_rename(from: int, to: int, c: int) -> int {
+    let a: [char; 64];
+    let b: [char; 64];
+    let r = copy_in_str(a, from, 64);
+    if r < 0 {
+        return r;
+    }
+    r = copy_in_str(b, to, 64);
+    if r < 0 {
+        return r;
+    }
+    return fs_rename(a, b);
+}
+
+fn sys_last_exit(a: int, b: int, c: int) -> int {
+    return last_exit;
+}
+
+fn sys_kbhit(a: int, b: int, c: int) -> int {
+    if key_pressed() {
+        return 1;
+    }
+    return 0;
+}
+
+// hist(동작, 번호, 버퍼): 0 = 추가, 1 = 꺼내기(0이 가장 최근), 2 = 개수
+fn sys_hist(op: int, index: int, buf: int) -> int {
+    if op == 2 {
+        return hist_n;
+    }
+    if op == 0 {
+        let line: [char; 64];
+        let r = copy_in_str(line, buf, HIST_LEN);
+        if r <= 0 {
+            return r;
+        }
+        if hist_n > 0 and streq(line, &hist[((hist_next + HIST_N - 1) % HIST_N) * HIST_LEN]) {
+            return 0;
+        }
+        strcpy(&hist[hist_next * HIST_LEN], line);
+        hist_next = (hist_next + 1) % HIST_N;
+        if hist_n < HIST_N {
+            hist_n += 1;
+        }
+        return 0;
+    }
+    if op == 1 {
+        if index < 0 or index >= hist_n {
+            return -1;
+        }
+        let slot = (hist_next + HIST_N - 1 - index) % HIST_N;
+        return copy_out_str(buf, HIST_LEN, &hist[slot * HIST_LEN]);
+    }
+    return E_INVAL;
+}
+
+fn sys_get_xy(a: int, b: int, c: int) -> int {
+    return con_y * COLS + con_x;
+}
+
+fn sys_cycles(a: int, b: int, c: int) -> int {
+    return cycles() as int;
+}
+
+fn sys_seek(fd: int, pos: int, c: int) -> int {
+    return fs_seek(fd, pos);
+}
+
+fn k_syscall(f: *int) -> int {
+    let n = f[0];
+    syscall_count += 1;
+    if n < 0 or n >= NSYS {
+        return E_INVAL;
+    }
+    let h = sys_table[n];
+    return h(f[1], f[2], f[3]);
+}
+
+fn init_syscalls() -> int {
+    for i in 0..NSYS {
+        sys_table[i] = sys_bad;
+    }
+    sys_table[0] = sys_exit;
+    sys_table[1] = sys_putc;
+    sys_table[2] = sys_getc;
+    sys_table[3] = sys_write;
+    sys_table[4] = sys_poll_key;
+    sys_table[5] = sys_keys;
+    sys_table[6] = sys_ticks;
+    sys_table[7] = sys_open;
+    sys_table[8] = sys_close;
+    sys_table[9] = sys_read;
+    sys_table[10] = sys_fwrite;
+    sys_table[11] = sys_unlink;
+    sys_table[12] = sys_mkdir;
+    sys_table[13] = sys_chdir;
+    sys_table[14] = sys_getcwd;
+    sys_table[15] = sys_readdir;
+    sys_table[16] = sys_exec;
+    sys_table[17] = sys_sysinfo;
+    sys_table[18] = sys_sbrk;
+    sys_table[19] = sys_set_display;
+    sys_table[20] = sys_clear;
+    sys_table[21] = sys_set_color;
+    sys_table[22] = sys_goto_xy;
+    sys_table[23] = sys_rand;
+    sys_table[24] = sys_sleep;
+    sys_table[25] = sys_wait_tick;
+    sys_table[26] = sys_reboot;
+    sys_table[27] = sys_stat;
+    sys_table[28] = sys_palette;
+    sys_table[29] = sys_beep;
+    sys_table[30] = sys_get_args;
+    sys_table[31] = sys_rename;
+    sys_table[32] = sys_last_exit;
+    sys_table[33] = sys_kbhit;
+    sys_table[34] = sys_hist;
+    sys_table[35] = sys_get_xy;
+    sys_table[36] = sys_cycles;
+    sys_table[37] = sys_seek;
+    return 38;
+}
+
+// ── 시작 ──────────────────────────────────────────────────────
+fn log_ok(msg: *char) {
+    set_color(10, 0);
+    print(" ok ");
+    set_color(7, 0);
+    print(msg);
+    newline();
+}
+
+fn main() {
+    boot_cycles = cycles();
+    con_init();
+    set_color(15, 0);
+    print("\nDAWN kernel 1.0  (written in SEED, running on the Z16 CPU)\n");
+    set_color(7, 0);
+
+    let end = 0;
+    let bss_end = 0;
+    asm "MOV R0, __end\n ST {end}, R0\n MOV R0, __bss_end\n ST {bss_end}, R0";
+    set_color(10, 0);
+    print(" ok ");
+    set_color(7, 0);
+    print("memory: kernel 0410-");
+    print_hex((end - 1) as uint);
+    print(", data ");
+    print_hex(end as uint);
+    print("-");
+    print_hex((bss_end - 1) as uint);
+    print(", heap to ");
+    print_hex(KHEAP_END as uint);
+    print(", stack 5400-5FFF\n");
+
+    let nv = install_ivt();
+    set_color(10, 0);
+    print(" ok ");
+    set_color(7, 0);
+    print("interrupt vector table at 0400: ");
+    print_int(nv);
+    print(" vectors (syscall 5, timer 8, keyboard 9)\n");
+
+    let period = timer_init();
+    set_color(10, 0);
+    print(" ok ");
+    set_color(7, 0);
+    print("timer: ");
+    print_int(HZ);
+    print(" Hz (period ");
+    print_int(period);
+    print(" x 16 cycles)\n");
+
+    kbd_init();
+    log_ok("keyboard: interrupt driven, 64-key buffer, Ctrl+C stops a program");
+
+    if !fs_mount() {
+        panic("cannot mount the disk (no DawnFS volume)");
+    }
+    set_color(10, 0);
+    print(" ok ");
+    set_color(7, 0);
+    print("disk: ");
+    print_int(disk_blocks);
+    print(" blocks, DawnFS mounted, ");
+    print_int(fs_free);
+    print(" blocks free\n");
+
+    let ns = init_syscalls();
+    set_color(10, 0);
+    print(" ok ");
+    set_color(7, 0);
+    print("system calls: ");
+    print_int(ns);
+    print(" (user programs run in user mode at 6000-DFFF)\n");
+    set_color(15, 0);
+
+    strcpy(next_path, "/bin/sh");
+    next_args[0] = 0;
+    while true {
+        strcpy(prog_path, next_path);
+        strcpy(prog_args, next_args);
+        let code = 0;
+        let entry = load_program(prog_path);
+        if entry < 0 {
+            set_color(12, 0);
+            print("dawn: cannot run ");
+            print(prog_path);
+            print(": ");
+            print(err_str(entry));
+            set_color(15, 0);
+            newline();
+            if streq(prog_path, "/bin/sh") {
+                panic("the shell /bin/sh is missing or damaged");
+            }
+            code = entry;
+        } else {
+            programs_run += 1;
+            code = run_user(entry, USER_TOP);
+            after_program();
+        }
+        if code == EXIT_EXEC {
+            continue;
+        }
+        last_exit = code;
+        if stack_depth > 0 {
+            stack_depth -= 1;
+            strcpy(next_path, &stack_paths[stack_depth * 64]);
+        } else {
+            strcpy(next_path, "/bin/sh");
+        }
+        next_args[0] = 0;
+    }
+}

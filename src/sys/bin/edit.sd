@@ -1,0 +1,380 @@
+// ═══ edit — 글 편집기 ═══════════════════════════════════════════════
+// 글을 '빈틈 버퍼(gap buffer)'에 담습니다: 배열 가운데에 빈틈을 두고,
+// 빈틈의 시작이 곧 커서입니다. 글자를 넣으면 빈틈 앞에 쓰고, 지우면
+// 빈틈을 넓히고, 커서를 옮기면 빈틈 너머의 글자를 반대편으로 옮깁니다.
+// 그래서 긴 글의 가운데에서 타자를 쳐도 뒤의 글자들을 밀지 않습니다.
+// 화면은 시스템 호출 없이 글자 화면 메모리(0xF000)에 직접 그립니다.
+//   사용법: edit 파일이름
+//   키: 화살표 Home End PgUp PgDn, Backspace Delete Enter Tab,
+//       Ctrl+S 저장, Ctrl+K 줄 지우기, Esc 끝내기
+
+const CAP = 12000;
+const TOP_ROW = 1;
+const ROWS = 23;
+const COLS = 80;
+const SCREEN = 0xF000;
+
+const ATTR_TEXT = 0x1F00;      // 남색 바탕, 흰 글자
+const ATTR_TILDE = 0x1900;     // 글 끝 다음 줄 표시
+const ATTR_BAR = 0x7000;       // 회색 바탕, 검은 글자
+const ATTR_HELP = 0x8F00;
+
+let text: [char; 12000];
+let gap_start: int = 0;
+let gap_end: int = 12000;
+let top: int = 0;
+let left: int = 0;
+let want_col: int = -1;
+let modified: bool = false;
+let fname: [char; 64];
+let msg: [char; 80];
+
+fn length() -> int {
+    return CAP - (gap_end - gap_start);
+}
+
+fn char_at(i: int) -> char {
+    if i < gap_start {
+        return text[i];
+    }
+    return text[i + gap_end - gap_start];
+}
+
+// 빈틈을 옮겨 커서를 p에 둡니다.
+fn move_to(p: int) {
+    p = clamp(p, 0, length());
+    while gap_start > p {
+        gap_end -= 1;
+        gap_start -= 1;
+        text[gap_end] = text[gap_start];
+    }
+    while gap_start < p {
+        text[gap_start] = text[gap_end];
+        gap_start += 1;
+        gap_end += 1;
+    }
+}
+
+fn set_msg(s: *char) {
+    strncpy(msg, s, 80);
+}
+
+fn insert(c: char) {
+    if gap_start == gap_end {
+        set_msg("buffer full (12000 characters)");
+        return;
+    }
+    text[gap_start] = c;
+    gap_start += 1;
+    modified = true;
+}
+
+fn line_start(p: int) -> int {
+    while p > 0 and char_at(p - 1) != '\n' {
+        p -= 1;
+    }
+    return p;
+}
+
+fn line_end(p: int) -> int {
+    let n = length();
+    while p < n and char_at(p) != '\n' {
+        p += 1;
+    }
+    return p;
+}
+
+fn cursor_up() {
+    let cur = gap_start;
+    let ls = line_start(cur);
+    if ls == 0 {
+        return;
+    }
+    let col = cur - ls;
+    if want_col >= 0 {
+        col = want_col;
+    }
+    let ps = line_start(ls - 1);
+    move_to(min(ps + col, ls - 1));
+    want_col = col;
+}
+
+fn cursor_down() {
+    let cur = gap_start;
+    let le = line_end(cur);
+    if le >= length() {
+        return;
+    }
+    let col = cur - line_start(cur);
+    if want_col >= 0 {
+        col = want_col;
+    }
+    let ns = le + 1;
+    move_to(min(ns + col, line_end(ns)));
+    want_col = col;
+}
+
+fn delete_line() {
+    let s = line_start(gap_start);
+    move_to(s);
+    let n = length();
+    while gap_end < CAP and text[gap_end] != '\n' {
+        gap_end += 1;
+    }
+    if gap_end < CAP {
+        gap_end += 1;
+    }
+    if n != length() {
+        modified = true;
+    }
+}
+
+fn load() -> int {
+    let fd = open(fname, O_READ);
+    if fd < 0 {
+        return fd;
+    }
+    let n = read(fd, text, CAP);
+    close(fd);
+    if n < 0 {
+        return n;
+    }
+    gap_start = n;
+    gap_end = CAP;
+    move_to(0);
+    return n;
+}
+
+fn save() -> bool {
+    let fd = open(fname, O_WRITE);
+    if fd < 0 {
+        set_msg("cannot save: ");
+        strcat(msg, strerror(fd));
+        return false;
+    }
+    let a = write(fd, text, gap_start);
+    let b = write(fd, &text[gap_end], CAP - gap_end);
+    let r = close(fd);
+    if a < 0 or b < 0 or r < 0 {
+        set_msg("save failed: disk full?");
+        return false;
+    }
+    modified = false;
+    let num: [char; 8];
+    set_msg("saved ");
+    strcat(msg, itoa(a + b, num));
+    strcat(msg, " characters");
+    return true;
+}
+
+// ── 화면 ──────────────────────────────────────────────────────
+fn bar(row: int, s: *char, attr: int) {
+    let p = (SCREEN + row * COLS) as *int;
+    let i = 0;
+    while i < COLS and s[i] != 0 {
+        p[i] = attr | (s[i] & 0xFF);
+        i += 1;
+    }
+    while i < COLS {
+        p[i] = attr | ' ';
+        i += 1;
+    }
+}
+
+fn render() {
+    let cur = gap_start;
+    let n = length();
+    if cur < top {
+        top = line_start(cur);
+    }
+    // 커서가 화면 아래로 벗어났으면 첫 줄을 내립니다.
+    let rows = 0;
+    let p = top;
+    while p < cur {
+        if char_at(p) == '\n' {
+            rows += 1;
+        }
+        p += 1;
+    }
+    while rows >= ROWS {
+        top = line_end(top) + 1;
+        rows -= 1;
+    }
+    let col = cur - line_start(cur);
+    if col < left {
+        left = col;
+    }
+    if col >= left + COLS {
+        left = col - COLS + 1;
+    }
+    // 글 영역
+    let gap = gap_end - gap_start;
+    p = top;
+    for row in 0..ROWS {
+        let cell = (SCREEN + (TOP_ROW + row) * COLS) as *int;
+        if p > n or (p == n and row > rows) {
+            cell[0] = ATTR_TILDE | '~';
+            memset(cell + 1, ATTR_TEXT | ' ', COLS - 1);
+            continue;
+        }
+        let c = 0;
+        while p < n {
+            let ch = text[p];
+            if p >= gap_start {
+                ch = text[p + gap];
+            }
+            if ch == '\n' {
+                break;
+            }
+            let x = c - left;
+            if x >= 0 and x < COLS {
+                cell[x] = ATTR_TEXT | (ch & 0xFF);
+            }
+            c += 1;
+            p += 1;
+        }
+        let x = max(c - left, 0);
+        while x < COLS {
+            cell[x] = ATTR_TEXT | ' ';
+            x += 1;
+        }
+        p += 1;
+    }
+    // 위 막대: 파일 이름, 줄과 칸
+    let line = 1;
+    for i in 0..cur {
+        if char_at(i) == '\n' {
+            line += 1;
+        }
+    }
+    let top_bar: [char; 81];
+    let num: [char; 8];
+    strcpy(top_bar, " edit  ");
+    strcat(top_bar, fname);
+    if modified {
+        strcat(top_bar, "  [modified]");
+    }
+    strcat(top_bar, "   line ");
+    strcat(top_bar, itoa(line, num));
+    strcat(top_bar, ", col ");
+    strcat(top_bar, itoa(col + 1, num));
+    strcat(top_bar, "   ");
+    strcat(top_bar, itoa(n, num));
+    strcat(top_bar, " chars");
+    bar(0, top_bar, ATTR_BAR);
+    if msg[0] != 0 {
+        bar(24, msg, ATTR_HELP);
+    } else {
+        bar(24, " Ctrl+S save   Esc quit   Ctrl+K delete line   arrows Home End PgUp PgDn move", ATTR_HELP);
+    }
+    goto_xy(col - left, TOP_ROW + rows);
+}
+
+fn ask_save() -> int {
+    bar(24, " save changes? (y = yes, n = no, Esc = keep editing)", 0x4F00);
+    while true {
+        let c = getc();
+        if c == 'y' or c == 'Y' {
+            return 1;
+        }
+        if c == 'n' or c == 'N' {
+            return 0;
+        }
+        if c == K_ESC {
+            return -1;
+        }
+    }
+    return -1;
+}
+
+fn main() -> int {
+    get_args(fname, 64);
+    if fname[0] == 0 {
+        println("usage: edit FILE");
+        return 1;
+    }
+    let r = load();
+    if r == E_NOENT {
+        set_msg("new file - Ctrl+S saves it");
+    } else if r < 0 {
+        print("edit: ");
+        print(fname);
+        print(": ");
+        println(strerror(r));
+        return 1;
+    } else {
+        let num: [char; 8];
+        set_msg("loaded ");
+        strcat(msg, itoa(r, num));
+        strcat(msg, " characters");
+    }
+    let running = true;
+    while running {
+        if !key_pressed() {
+            render();
+        }
+        let c = getc();
+        msg[0] = 0;
+        if c != K_UP and c != K_DOWN and c != K_PGUP and c != K_PGDN {
+            want_col = -1;
+        }
+        if c == K_ESC or c == 17 {
+            if modified {
+                let a = ask_save();
+                if a == 1 {
+                    if save() {
+                        running = false;
+                    }
+                } else if a == 0 {
+                    running = false;
+                }
+            } else {
+                running = false;
+            }
+        } else if c == 19 {
+            save();
+        } else if c == 11 {
+            delete_line();
+        } else if c == K_ENTER {
+            insert('\n');
+        } else if c == K_BACKSPACE {
+            if gap_start > 0 {
+                gap_start -= 1;
+                modified = true;
+            }
+        } else if c == K_DELETE {
+            if gap_end < CAP {
+                gap_end += 1;
+                modified = true;
+            }
+        } else if c == K_TAB {
+            for i in 0..4 {
+                insert(' ');
+            }
+        } else if c == K_LEFT {
+            move_to(gap_start - 1);
+        } else if c == K_RIGHT {
+            move_to(gap_start + 1);
+        } else if c == K_UP {
+            cursor_up();
+        } else if c == K_DOWN {
+            cursor_down();
+        } else if c == K_HOME {
+            move_to(line_start(gap_start));
+        } else if c == K_END {
+            move_to(line_end(gap_start));
+        } else if c == K_PGUP {
+            for i in 0..ROWS - 1 {
+                cursor_up();
+            }
+        } else if c == K_PGDN {
+            for i in 0..ROWS - 1 {
+                cursor_down();
+            }
+        } else if c >= ' ' and c < 127 {
+            insert(c);
+        }
+    }
+    clear_screen();
+    return 0;
+}

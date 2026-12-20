@@ -1,0 +1,119 @@
+// ═══ fib — 피보나치 수 ═══════════════════════════════════════════════
+// F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2).
+// 16비트 정수에는 F(23) = 28657까지만 담깁니다(int는 32767까지). 그보다 큰
+// 수는 '큰 수'로 다룹니다: 배열의 한 칸에 네 자리(0–9999)씩 담고, 손으로
+// 하는 덧셈처럼 아래 칸부터 더하며 10000이 넘으면 윗 칸으로 올립니다.
+//   사용법: fib        F(0)..F(30)
+//           fib N      N이 60 이하면 F(0)..F(N), 크면 F(N) 하나 (N ≤ 1000)
+
+const BASE = 10000;
+const LIMBS = 60;            // 60칸 × 4자리 = 240자리 (F(1000)은 209자리)
+
+let buf_a: [int; 60];
+let buf_b: [int; 60];
+let buf_c: [int; 60];
+
+// dst = a + b. len은 a의 칸 수(b는 a보다 길지 않음). 결과의 칸 수를 돌려줍니다.
+fn big_add(dst: *int, a: *int, la: int, b: *int, lb: int) -> int {
+    let carry = 0;
+    for i in 0..la {
+        let s = a[i] + carry;
+        if i < lb {
+            s += b[i];
+        }
+        if s >= BASE {
+            dst[i] = s - BASE;
+            carry = 1;
+        } else {
+            dst[i] = s;
+            carry = 0;
+        }
+    }
+    if carry != 0 {
+        dst[la] = carry;
+        return la + 1;
+    }
+    return la;
+}
+
+fn digits_of(v: int) -> int {
+    if v >= 1000 {
+        return 4;
+    }
+    if v >= 100 {
+        return 3;
+    }
+    if v >= 10 {
+        return 2;
+    }
+    return 1;
+}
+
+fn big_print(a: *int, len: int) {
+    print_int(a[len - 1]);
+    let i = len - 2;
+    while i >= 0 {
+        let v = a[i];
+        let pad = 4 - digits_of(v);
+        for k in 0..pad {
+            putc('0');
+        }
+        print_int(v);
+        i -= 1;
+    }
+}
+
+fn main() -> int {
+    let args: [char; 32];
+    get_args(args, 32);
+    let n = 30;
+    if args[0] != 0 {
+        n = atoi(args);
+        if n < 0 or n > 1000 {
+            println("fib: N must be between 0 and 1000");
+            return 1;
+        }
+    }
+    let show_all = n <= 60;
+    let x = &buf_a[0];       // F(i)
+    let y = &buf_b[0];       // F(i+1)
+    let z = &buf_c[0];
+    let lx = 1;
+    let ly = 1;
+    x[0] = 0;
+    y[0] = 1;
+    let start = ticks();
+    for i in 0..=n {
+        if show_all or i == n {
+            set_color(7, 0);
+            print("F(");
+            print_int(i);
+            print(") = ");
+            set_color(15, 0);
+            big_print(x, lx);
+            newline();
+        }
+        if i == n {
+            break;
+        }
+        let lz = big_add(z, y, ly, x, lx);   // F(i+2) = F(i+1) + F(i)
+        let t = x;
+        x = y;
+        lx = ly;
+        y = z;
+        ly = lz;
+        z = t;
+        if ly >= LIMBS {
+            println("fib: number too large");
+            return 1;
+        }
+    }
+    set_color(7, 0);
+    print(" ");
+    print_int(4 * (lx - 1) + digits_of(x[lx - 1]));
+    print(" digits, ");
+    print_int(ticks() - start);
+    println(" ticks");
+    set_color(15, 0);
+    return 0;
+}

@@ -1,0 +1,346 @@
+// ═══ io (DAWN) — 운영체제에 부탁하는 입출력 ═════════════════════════
+// DAWN OS의 사용자 프로그램은 사용자 모드로 실행되므로 IN/OUT 명령을
+// 쓸 수 없습니다. 대신 SYS 명령으로 커널에 부탁합니다(시스템 호출).
+//   R0 = 호출 번호, R1..R3 = 인자  →  SYS  →  R0 = 결과
+// 함수 이름과 쓰임새는 운영체제 없이 도는 io (bare)와 같으므로, 같은
+// 프로그램을 두 환경에서 모두 컴파일할 수 있습니다.
+// 화면 메모리(글자 0xF000, 그림 0xE000)는 0x6000 위에 있어 사용자
+// 프로그램도 직접 쓸 수 있습니다. 게임은 이 방법으로 빠르게 그립니다.
+
+const SYS_EXIT = 0;
+const SYS_PUTC = 1;
+const SYS_GETC = 2;
+const SYS_WRITE = 3;
+const SYS_POLL_KEY = 4;
+const SYS_KEYS = 5;
+const SYS_TICKS = 6;
+const SYS_OPEN = 7;
+const SYS_CLOSE = 8;
+const SYS_READ = 9;
+const SYS_FWRITE = 10;
+const SYS_UNLINK = 11;
+const SYS_MKDIR = 12;
+const SYS_CHDIR = 13;
+const SYS_GETCWD = 14;
+const SYS_READDIR = 15;
+const SYS_EXEC = 16;
+const SYS_SYSINFO = 17;
+const SYS_SBRK = 18;
+const SYS_DISPLAY = 19;
+const SYS_CLEAR = 20;
+const SYS_COLOR = 21;
+const SYS_GOTO = 22;
+const SYS_RAND = 23;
+const SYS_SLEEP = 24;
+const SYS_WAIT_TICK = 25;
+const SYS_REBOOT = 26;
+const SYS_STAT = 27;
+const SYS_PALETTE = 28;
+const SYS_BEEP = 29;
+const SYS_GET_ARGS = 30;
+const SYS_RENAME = 31;
+const SYS_LAST_EXIT = 32;
+const SYS_KBHIT = 33;
+const SYS_HIST = 34;
+const SYS_GET_XY = 35;
+const SYS_CYCLES = 36;
+const SYS_SEEK = 37;
+
+const TEXT_BASE = 0xF000;
+const TEXT_COLS = 80;
+const TEXT_ROWS = 25;
+const NO_EXIT = -30000;
+
+// ── 화면과 키보드 ─────────────────────────────────────────────
+fn putc(c: char) {
+    __sys(SYS_PUTC, c as int, 0, 0);
+}
+
+fn putstr(s: *char) {
+    __sys(SYS_WRITE, s as int, -1, 0);
+}
+
+// 글자 n개를 한 번의 시스템 호출로 출력합니다.
+fn putn(s: *char, n: int) {
+    __sys(SYS_WRITE, s as int, n, 0);
+}
+
+// 키가 눌릴 때까지 기다렸다가 글자 하나를 돌려줍니다. 기다리는 동안
+// 커널은 CPU를 쉬게(WAIT) 합니다.
+fn getc() -> char {
+    return __sys(SYS_GETC, 0, 0, 0) as char;
+}
+
+fn key_pressed() -> bool {
+    return __sys(SYS_KBHIT, 0, 0, 0) != 0;
+}
+
+// 기다리지 않고 글자를 하나 꺼냅니다. 없으면 0.
+fn poll_key() -> int {
+    return __sys(SYS_POLL_KEY, 0, 0, 0);
+}
+
+// 지금 눌려 있는 키들의 비트 묶음 (KEY_UP, KEY_LEFT, …)
+fn keys() -> int {
+    return __sys(SYS_KEYS, 0, 0, 0);
+}
+
+fn rand() -> int {
+    return __sys(SYS_RAND, 0, 0, 0);
+}
+
+// 부팅 뒤 지난 타이머 틱 수 (1초에 60)
+fn ticks() -> int {
+    return __sys(SYS_TICKS, 0, 0, 0);
+}
+
+fn cycles() -> uint {
+    return __sys(SYS_CYCLES, 0, 0, 0) as uint;
+}
+
+fn clear_screen() {
+    __sys(SYS_CLEAR, 0, 0, 0);
+}
+
+fn set_color(fg: int, bg: int) {
+    __sys(SYS_COLOR, fg, bg, 0);
+}
+
+fn goto_xy(x: int, y: int) {
+    __sys(SYS_GOTO, x, y, 0);
+}
+
+fn cursor_pos() -> int {
+    return __sys(SYS_GET_XY, 0, 0, 0);
+}
+
+// 화면 모드: 1 = 글자, 2 = 그림, 3 = 그림 위에 글자
+fn set_display(mode: int) {
+    __sys(SYS_DISPLAY, mode, 0, 0);
+}
+
+fn exit(code: int) {
+    __sys(SYS_EXIT, code, 0, 0);
+}
+
+fn sleep(t: int) {
+    __sys(SYS_SLEEP, t, 0, 0);
+}
+
+// 다음 타이머 틱까지 기다립니다 (1/60초 박자).
+fn wait_tick() -> int {
+    return __sys(SYS_WAIT_TICK, 0, 0, 0);
+}
+
+fn palette(index: int, rgb: int) {
+    __sys(SYS_PALETTE, index, rgb, 0);
+}
+
+fn beep(freq: int, ms: int) {
+    __sys(SYS_BEEP, freq, ms, 0);
+}
+
+fn reboot() {
+    __sys(SYS_REBOOT, 2, 0, 0);
+}
+
+fn poweroff() {
+    __sys(SYS_REBOOT, 1, 0, 0);
+}
+
+// 사용자 힙: 프로그램 끝부터 0xD000까지 (std의 malloc이 씁니다)
+fn sbrk(n: int) -> *void {
+    let p = __sys(SYS_SBRK, n, 0, 0);
+    if p == 0 {
+        return null;
+    }
+    return p as *void;
+}
+
+// ── 파일 ──────────────────────────────────────────────────────
+const O_READ = 1;
+const O_WRITE = 2;      // 새로 쓰기 (있던 내용은 지움)
+const O_APPEND = 3;     // 끝에 덧붙이기
+
+const T_FILE = 1;
+const T_DIR = 2;
+
+const E_NOENT = -1;
+const E_EXIST = -2;
+const E_NOTDIR = -3;
+const E_ISDIR = -4;
+const E_NOSPC = -5;
+const E_BADF = -6;
+const E_INVAL = -7;
+const E_FAULT = -8;
+const E_MFILE = -9;
+const E_NOTEMPTY = -10;
+const E_NOEXEC = -11;
+const E_NAME = -12;
+const E_IO = -13;
+const E_BUSY = -14;
+
+fn open(path: *char, mode: int) -> int {
+    return __sys(SYS_OPEN, path as int, mode, 0);
+}
+
+fn close(fd: int) -> int {
+    return __sys(SYS_CLOSE, fd, 0, 0);
+}
+
+fn read(fd: int, buf: *void, n: int) -> int {
+    return __sys(SYS_READ, fd, buf as int, n);
+}
+
+fn write(fd: int, buf: *void, n: int) -> int {
+    return __sys(SYS_FWRITE, fd, buf as int, n);
+}
+
+fn seek(fd: int, pos: int) -> int {
+    return __sys(SYS_SEEK, fd, pos, 0);
+}
+
+fn unlink(path: *char) -> int {
+    return __sys(SYS_UNLINK, path as int, 0, 0);
+}
+
+fn mkdir(path: *char) -> int {
+    return __sys(SYS_MKDIR, path as int, 0, 0);
+}
+
+fn chdir(path: *char) -> int {
+    return __sys(SYS_CHDIR, path as int, 0, 0);
+}
+
+fn getcwd(buf: *char, max: int) -> int {
+    return __sys(SYS_GETCWD, buf as int, max, 0);
+}
+
+// index번째 항목을 out(15워드: 이름 13 + 종류 + 크기)에. 1 = 있음, 0 = 끝.
+fn readdir(path: *char, index: int, out: *int) -> int {
+    return __sys(SYS_READDIR, path as int, index, out as int);
+}
+
+// out(4워드) = 종류, 크기(워드), 첫 블록, 시각 도장
+fn stat(path: *char, out: *int) -> int {
+    return __sys(SYS_STAT, path as int, out as int, 0);
+}
+
+fn rename(from: *char, to: *char) -> int {
+    return __sys(SYS_RENAME, from as int, to as int, 0);
+}
+
+// 다른 프로그램을 실행합니다. 성공하면 돌아오지 않고, 그 프로그램이 끝나면
+// 지금 프로그램이 디스크에서 처음부터 다시 실행됩니다 (last_exit()로 결과 확인).
+fn exec(path: *char, args: *char) -> int {
+    return __sys(SYS_EXEC, path as int, args as int, 0);
+}
+
+fn get_args(buf: *char, max: int) -> int {
+    return __sys(SYS_GET_ARGS, buf as int, max, 0);
+}
+
+// 마지막으로 끝난 자식 프로그램의 종료 코드 (없으면 NO_EXIT)
+fn last_exit() -> int {
+    return __sys(SYS_LAST_EXIT, 0, 0, 0);
+}
+
+fn sysinfo(out: *int, n: int) -> int {
+    return __sys(SYS_SYSINFO, out as int, n, 0);
+}
+
+fn hist_add(line: *char) {
+    __sys(SYS_HIST, 0, 0, line as int);
+}
+
+fn hist_get(index: int, buf: *char) -> int {
+    return __sys(SYS_HIST, 1, index, buf as int);
+}
+
+fn hist_count() -> int {
+    return __sys(SYS_HIST, 2, 0, 0);
+}
+
+fn strerror(e: int) -> *char {
+    if e == E_NOENT { return "no such file or directory"; }
+    if e == E_EXIST { return "already exists"; }
+    if e == E_NOTDIR { return "not a directory"; }
+    if e == E_ISDIR { return "is a directory"; }
+    if e == E_NOSPC { return "no space left"; }
+    if e == E_BADF { return "bad file descriptor"; }
+    if e == E_INVAL { return "invalid argument"; }
+    if e == E_FAULT { return "bad address"; }
+    if e == E_MFILE { return "too many open files"; }
+    if e == E_NOTEMPTY { return "directory not empty"; }
+    if e == E_NOEXEC { return "not an executable"; }
+    if e == E_NAME { return "bad name"; }
+    if e == E_IO { return "disk error"; }
+    if e == E_BUSY { return "busy"; }
+    return "error";
+}
+
+// 글자 파일 전체를 buf에 읽어 0으로 끝냅니다. 글자 수 또는 음수 오류.
+fn read_file(path: *char, buf: *char, max: int) -> int {
+    let fd = open(path, O_READ);
+    if fd < 0 {
+        return fd;
+    }
+    let n = read(fd, buf, max - 1);
+    close(fd);
+    if n < 0 {
+        return n;
+    }
+    buf[n] = 0;
+    return n;
+}
+
+fn write_file(path: *char, buf: *char, n: int) -> int {
+    let fd = open(path, O_WRITE);
+    if fd < 0 {
+        return fd;
+    }
+    let w = write(fd, buf, n);
+    let r = close(fd);
+    if w < 0 {
+        return w;
+    }
+    if r < 0 {
+        return r;
+    }
+    return w;
+}
+
+// ── 키 ────────────────────────────────────────────────────────
+// keys()의 비트
+const KEY_UP = 1;
+const KEY_DOWN = 2;
+const KEY_LEFT = 4;
+const KEY_RIGHT = 8;
+const KEY_SPACE = 16;
+const KEY_ENTER = 32;
+const KEY_ESC = 64;
+const KEY_W = 128;
+const KEY_A = 256;
+const KEY_S = 512;
+const KEY_D = 1024;
+const KEY_SHIFT = 2048;
+const KEY_CTRL = 4096;
+const KEY_P = 8192;
+const KEY_R = 16384;
+const KEY_Q = 32768;
+
+// getc()가 돌려주는 특수 키 글자
+const K_BACKSPACE = 8;
+const K_TAB = 9;
+const K_ENTER = 10;
+const K_ESC = 27;
+const K_DELETE = 127;
+const K_UP = 0x80;
+const K_DOWN = 0x81;
+const K_LEFT = 0x82;
+const K_RIGHT = 0x83;
+const K_HOME = 0x84;
+const K_END = 0x85;
+const K_PGUP = 0x86;
+const K_PGDN = 0x87;
+const K_F1 = 0x90;

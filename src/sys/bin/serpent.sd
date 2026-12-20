@@ -1,0 +1,364 @@
+// ═══ serpent — 실시간 뱀 장르 게임 ═══════════════════════════════════
+// 뱀(서펀트)이 씨앗을 먹으면 길어지고, 벽이나 돌이나 자기 몸에 부딪히면
+// 끝납니다. 씨앗 다섯 개마다 단계가 올라 빨라지고 돌이 늘어납니다.
+// 금빛 씨앗은 잠깐만 나타나며 점수를 많이 줍니다.
+// 실시간 게임: 타이머 인터럽트의 박자(1/60초)마다 wait_tick()으로 깨어나
+// 키를 읽고, 정해진 틱이 지나면 뱀을 한 칸 움직입니다. 그림은 시스템
+// 호출 없이 글자 화면 메모리(0xF000)에 직접 씁니다.
+//   키: 화살표 또는 WASD, P 멈춤, Esc 끝내기
+import gfx;
+
+const W = 58;                  // 마당의 칸 수 (벽 안쪽)
+const H = 20;
+const OX = 11;                 // 마당 왼쪽 위 칸의 화면 위치
+const OY = 3;
+const CELLS = 1160;            // W * H
+
+const EMPTY = 0;
+const BODY = 1;
+const SEED = 2;
+const STONE = 3;
+const GOLD = 4;
+
+let grid: [int; 1160];
+let body_x: [int; 1160];       // 뱀의 몸: 고리 버퍼 (head가 머리)
+let body_y: [int; 1160];
+let head: int = 0;
+let len: int = 0;
+let dir: int = 1;              // 0 위, 1 오른쪽, 2 아래, 3 왼쪽
+let next_dir: int = 1;
+let score: int = 0;
+let best: int = 0;
+let level: int = 1;
+let eaten: int = 0;
+let speed: int = 8;            // 몇 틱마다 한 칸
+let gold_x: int = -1;
+let gold_y: int = 0;
+let gold_left: int = 0;
+let alive: bool = true;
+let moves: int = 0;            // 시험과 화면 표시용: 지금까지 움직인 칸 수
+
+fn cell_at(x: int, y: int) -> *int {
+    return &grid[y * W + x];
+}
+
+fn draw(x: int, y: int) {
+    let v = *cell_at(x, y);
+    if v == EMPTY {
+        put_cell(OX + x, OY + y, ' ', 7, 0);
+    } else if v == BODY {
+        put_cell(OX + x, OY + y, 'o', 10, 0);
+    } else if v == SEED {
+        put_cell(OX + x, OY + y, '*', 12, 0);
+    } else if v == STONE {
+        put_cell(OX + x, OY + y, '%', 8, 0);
+    } else {
+        put_cell(OX + x, OY + y, '$', 14, 0);
+    }
+}
+
+fn draw_head() {
+    let x = body_x[head];
+    let y = body_y[head];
+    let ch: char = '>';
+    if dir == 0 {
+        ch = '^';
+    } else if dir == 2 {
+        ch = 'v';
+    } else if dir == 3 {
+        ch = '<';
+    }
+    put_cell(OX + x, OY + y, ch, 14, 2);
+}
+
+// 빈 칸을 하나 골라 v를 놓습니다.
+fn place(v: int) -> int {
+    let tries = 0;
+    while tries < 500 {
+        let x = (rand() & 0x7FFF) % W;
+        let y = (rand() & 0x7FFF) % H;
+        if *cell_at(x, y) == EMPTY {
+            // 머리 바로 앞에는 놓지 않습니다
+            let dx = abs(x - body_x[head]);
+            let dy = abs(y - body_y[head]);
+            if dx + dy > 2 {
+                *cell_at(x, y) = v;
+                draw(x, y);
+                return y * W + x;
+            }
+        }
+        tries += 1;
+    }
+    return -1;
+}
+
+fn hud() {
+    put_text(OX, 1, "SERPENT", 14, 0);
+    put_text(OX + 10, 1, "score ", 7, 0);
+    let n = put_number(OX + 16, 1, score, 15, 0);
+    put_text(OX + 16 + n, 1, "     ", 7, 0);
+    put_text(OX + 23, 1, "level ", 7, 0);
+    put_number(OX + 29, 1, level, 15, 0);
+    put_text(OX + 33, 1, "length ", 7, 0);
+    n = put_number(OX + 40, 1, len, 15, 0);
+    put_text(OX + 40 + n, 1, "   ", 7, 0);
+    put_text(OX + 46, 1, "best ", 7, 0);
+    put_number(OX + 51, 1, best, 15, 0);
+}
+
+fn frame() {
+    for x in -1..W + 1 {
+        put_cell(OX + x, OY - 1, '#', 6, 0);
+        put_cell(OX + x, OY + H, '#', 6, 0);
+    }
+    for y in 0..H {
+        put_cell(OX - 1, OY + y, '#', 6, 0);
+        put_cell(OX + W, OY + y, '#', 6, 0);
+    }
+    put_text(OX, OY + H + 2, "arrows/WASD steer   P pause   Esc quit", 8, 0);
+}
+
+fn load_best() {
+    let fd = open("/home/serpent.hi", O_READ);
+    if fd >= 0 {
+        let v: [int; 1];
+        if read(fd, v, 1) == 1 {
+            best = v[0];
+        }
+        close(fd);
+    }
+}
+
+fn save_best() {
+    let fd = open("/home/serpent.hi", O_WRITE);
+    if fd >= 0 {
+        let v: [int; 1];
+        v[0] = best;
+        write(fd, v, 1);
+        close(fd);
+    }
+}
+
+fn new_game() {
+    clear_screen();
+    memset(grid, 0, CELLS);
+    len = 4;
+    head = 3;
+    for i in 0..4 {
+        body_x[i] = 10 + i;
+        body_y[i] = H / 2;
+        *cell_at(10 + i, H / 2) = BODY;
+    }
+    dir = 1;
+    next_dir = 1;
+    score = 0;
+    level = 1;
+    eaten = 0;
+    speed = 8;
+    gold_x = -1;
+    alive = true;
+    moves = 0;
+    frame();
+    for y in 0..H {
+        for x in 0..W {
+            draw(x, y);
+        }
+    }
+    draw_head();
+    place(SEED);
+    hud();
+}
+
+fn level_up() {
+    level += 1;
+    if speed > 2 {
+        speed -= 1;
+    }
+    for i in 0..level + 1 {
+        place(STONE);
+    }
+    beep(880, 80);
+}
+
+fn step() {
+    dir = next_dir;
+    let hx = body_x[head];
+    let hy = body_y[head];
+    if dir == 0 {
+        hy -= 1;
+    } else if dir == 1 {
+        hx += 1;
+    } else if dir == 2 {
+        hy += 1;
+    } else {
+        hx -= 1;
+    }
+    if hx < 0 or hy < 0 or hx >= W or hy >= H {
+        alive = false;
+        return;
+    }
+    let v = *cell_at(hx, hy);
+    let tail = (head - len + 1 + CELLS) % CELLS;
+    let grow = false;
+    if v == SEED {
+        grow = true;
+        score += 10 * level;
+        eaten += 1;
+        beep(660, 30);
+        place(SEED);
+        if eaten % 5 == 0 {
+            level_up();
+        }
+        if gold_x < 0 and (rand() & 3) == 0 {
+            let g = place(GOLD);
+            if g >= 0 {
+                gold_x = g % W;
+                gold_y = g / W;
+                gold_left = 40;
+            }
+        }
+    } else if v == GOLD {
+        grow = true;
+        score += 50 * level;
+        gold_x = -1;
+        beep(1320, 60);
+    } else if v == BODY {
+        // 꼬리 자리는 이번에 비워지므로 부딪힌 것이 아닙니다
+        if !(hx == body_x[tail] and hy == body_y[tail]) {
+            alive = false;
+            return;
+        }
+    } else if v == STONE {
+        alive = false;
+        return;
+    }
+    if !grow {
+        let tx = body_x[tail];
+        let ty = body_y[tail];
+        *cell_at(tx, ty) = EMPTY;
+        draw(tx, ty);
+    } else if len < CELLS - 1 {
+        len += 1;
+    }
+    // 예전 머리는 몸으로 다시 그립니다
+    draw(body_x[head], body_y[head]);
+    head = (head + 1) % CELLS;
+    body_x[head] = hx;
+    body_y[head] = hy;
+    *cell_at(hx, hy) = BODY;
+    draw_head();
+    moves += 1;
+    hud();
+}
+
+fn turn(d: int) {
+    if (d + 2) % 4 != dir {
+        next_dir = d;
+    }
+}
+
+// 한 판. Esc로 그만두면 false.
+fn play() -> bool {
+    new_game();
+    let ticks_left = speed;
+    let paused = false;
+    let p_was_down = false;
+    while alive {
+        wait_tick();
+        let k = keys();
+        let c = poll_key();
+        while c != 0 {
+            if c == K_ESC {
+                return false;
+            }
+            if c == K_UP or c == 'w' {
+                turn(0);
+            } else if c == K_RIGHT or c == 'd' {
+                turn(1);
+            } else if c == K_DOWN or c == 's' {
+                turn(2);
+            } else if c == K_LEFT or c == 'a' {
+                turn(3);
+            } else if c == 'p' or c == 'P' {
+                paused = !paused;
+            }
+            c = poll_key();
+        }
+        if k & KEY_ESC != 0 {
+            return false;
+        }
+        let p_down = k & KEY_P != 0;
+        if p_down and !p_was_down {
+            paused = !paused;
+        }
+        p_was_down = p_down;
+        if k & (KEY_UP | KEY_W) != 0 {
+            turn(0);
+        } else if k & (KEY_RIGHT | KEY_D) != 0 {
+            turn(1);
+        } else if k & (KEY_DOWN | KEY_S) != 0 {
+            turn(2);
+        } else if k & (KEY_LEFT | KEY_A) != 0 {
+            turn(3);
+        }
+        if paused {
+            put_text(OX + W / 2 - 3, OY + H / 2, " PAUSE ", 0, 14);
+            continue;
+        }
+        if gold_x >= 0 {
+            gold_left -= 1;
+            if gold_left <= 0 {
+                if *cell_at(gold_x, gold_y) == GOLD {
+                    *cell_at(gold_x, gold_y) = EMPTY;
+                    draw(gold_x, gold_y);
+                }
+                gold_x = -1;
+            }
+        }
+        ticks_left -= 1;
+        if ticks_left <= 0 {
+            step();
+            ticks_left = speed;
+        }
+    }
+    // 끝: 깜빡이고 결과를 보여 줍니다
+    beep(220, 300);
+    for i in 0..6 {
+        put_cell(OX + body_x[head], OY + body_y[head], 'X', 15, 4 * (i & 1));
+        for t in 0..4 {
+            wait_tick();
+        }
+    }
+    if score > best {
+        best = score;
+        save_best();
+    }
+    hud();
+    put_text(OX + W / 2 - 9, OY + H / 2 - 1, "                  ", 15, 4);
+    put_text(OX + W / 2 - 9, OY + H / 2, "    GAME  OVER    ", 15, 4);
+    put_text(OX + W / 2 - 9, OY + H / 2 + 1, " Enter: play again", 15, 4);
+    put_text(OX + W / 2 - 9, OY + H / 2 + 2, " Esc: quit        ", 15, 4);
+    while true {
+        let c = getc();
+        if c == K_ENTER or c == ' ' {
+            return true;
+        }
+        if c == K_ESC {
+            return false;
+        }
+    }
+    return false;
+}
+
+fn main() -> int {
+    load_best();
+    while play() {
+    }
+    clear_screen();
+    print("serpent: final score ");
+    print_int(score);
+    print(", best ");
+    print_int(best);
+    newline();
+    return 0;
+}

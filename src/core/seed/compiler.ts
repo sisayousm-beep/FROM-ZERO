@@ -12,14 +12,19 @@ import { RUNTIME_ASM, TARGETS, type Target } from './runtime';
 import { analyze, type Checked, type Diagnostic } from './sema';
 import STD_SRC from '../../sys/lib/std.sd?raw';
 import IO_BARE_SRC from '../../sys/lib/io_bare.sd?raw';
+import CONSOLE_SRC from '../../sys/kernel/console.sd?raw';
+import KFS_SRC from '../../sys/kernel/fs.sd?raw';
+import IO_DAWN_SRC from '../../sys/lib/io_dawn.sd?raw';
+import GFX_SRC from '../../sys/lib/gfx.sd?raw';
 
 export type { Target };
 
 /** Library modules available to `import`, per target. */
 export const LIBRARIES: Record<string, Record<string, string>> = {
   bare: { std: STD_SRC, io: IO_BARE_SRC },
+  kernel: { std: STD_SRC, io: CONSOLE_SRC, fs: KFS_SRC },
   none: {},
-  dawn: {},
+  dawn: { std: STD_SRC, io: IO_DAWN_SRC, gfx: GFX_SRC },
 };
 
 export function registerLibrary(target: string, name: string, source: string): void {
@@ -36,6 +41,8 @@ export interface CompileOptions {
   fold?: boolean;
   /** Peephole optimisation (default true). */
   optimize?: boolean;
+  /** Dead-code elimination: drop unused functions and data (default true). */
+  prune?: boolean;
   /** Import `std` automatically (default true for targets other than 'none'). */
   prelude?: boolean;
 }
@@ -141,7 +148,7 @@ export function compile(source: string, opts: CompileOptions = {}): CompileResul
   res.stage = 'codegen';
   t0 = now();
   try {
-    res.gen = generate(checked, { fold: opts.fold, optimize: opts.optimize });
+    res.gen = generate(checked, { fold: opts.fold, optimize: opts.optimize, prune: opts.prune });
   } catch (e) {
     return fail(e);
   }

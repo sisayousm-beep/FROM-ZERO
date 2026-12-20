@@ -1,0 +1,322 @@
+// ═══ bricks — 벽돌 깨기 장르 게임 (그림 화면) ═══════════════════════════
+// 160×100 그림 화면에 벽돌, 받침대, 공을 그립니다. 화면 모드 3이라 글자
+// 화면이 그림 위에 겹치고, 맨 윗줄에 점수를 씁니다(글자 0인 칸은 투명).
+// 공의 위치와 속도는 '고정 소수점'입니다: 실제 값 × 16을 정수로 담아,
+// 1/16 점 단위로 비스듬히 움직일 수 있습니다.
+// 프레임마다 화면 전체를 다시 그리면 너무 느리므로(4000워드), 바뀐 곳만
+// 지우고 다시 그립니다.
+//   키: ←/→ 또는 A/D 받침대, Space 공 쏘기, P 멈춤, Esc 끝내기
+import gfx;
+
+const BCOLS = 10;
+const BROWS = 6;
+const BW = 14;                 // 벽돌 크기 (점)
+const BH = 4;
+const BX0 = 1;                 // 첫 벽돌의 왼쪽 (16점 간격)
+const BY0 = 12;                // 첫 벽돌 줄의 위쪽 (점)
+const PY = 93;                 // 받침대 위쪽
+const PH = 3;
+const PW = 26;
+const TOP_WALL = 8;            // 점수 줄 아래부터 공이 다닙니다
+const FIX = 16;                // 고정 소수점 배율
+const BG = 0;
+
+let bricks: [int; 60];         // 0 = 없음, 그 밖 = 색
+let remaining: int = 0;
+let paddle: int = 67;          // 받침대 왼쪽 x
+let ball_x: int = 0;           // × 16
+let ball_y: int = 0;
+let vx: int = 0;
+let vy: int = 0;
+let launched: bool = false;
+let lives: int = 3;
+let score: int = 0;
+let level: int = 1;
+let frames: int = 0;
+let bounces: int = 0;
+
+let row_colors: [int; 6] = [12, 14, 10, 11, 9, 13];
+
+fn brick_rect(i: int, c: int) {
+    let col = i % BCOLS;
+    let row = i / BCOLS;
+    fill_rect(BX0 + col * 16, BY0 + row * 6, BW, BH, c);
+}
+
+fn setup_level() {
+    remaining = 0;
+    for i in 0..BCOLS * BROWS {
+        let row = i / BCOLS;
+        let col = i % BCOLS;
+        let on = true;
+        if level % 3 == 2 {
+            on = (row + col) % 2 == 0;           // 체크무늬
+        } else if level % 3 == 0 {
+            on = col != 4 and col != 5 or row < 2; // 가운데 통로
+        }
+        if on {
+            bricks[i] = row_colors[row];
+            remaining += 1;
+        } else {
+            bricks[i] = 0;
+        }
+    }
+    gfx_clear(BG);
+    for i in 0..BCOLS * BROWS {
+        if bricks[i] != 0 {
+            brick_rect(i, bricks[i]);
+        }
+    }
+    hline(0, 159, TOP_WALL - 1, 8);
+}
+
+fn draw_paddle(c: int) {
+    fill_rect(paddle, PY, PW, PH, c);
+}
+
+fn draw_ball(c: int) {
+    let x = ball_x / FIX;
+    let y = ball_y / FIX;
+    pixel(x, y, c);
+    pixel(x + 1, y, c);
+    pixel(x, y + 1, c);
+    pixel(x + 1, y + 1, c);
+}
+
+fn hud() {
+    put_text(0, 0, " BRICKS  score ", 15, 1);
+    let n = put_number(15, 0, score, 14, 1);
+    let x = 15 + n;
+    put_text(x, 0, "   lives ", 15, 1);
+    x += 9;
+    put_number(x, 0, lives, 14, 1);
+    x += 1;
+    put_text(x, 0, "   level ", 15, 1);
+    x += 9;
+    n = put_number(x, 0, level, 14, 1);
+    x += n;
+    while x < 80 {
+        put_cell(x, 0, ' ', 15, 1);
+        x += 1;
+    }
+}
+
+fn reset_ball() {
+    launched = false;
+    ball_x = (paddle + PW / 2 - 1) * FIX;
+    ball_y = (PY - 2) * FIX;
+    vx = 0;
+    vy = 0;
+}
+
+fn message(s: *char) {
+    put_text(40 - strlen(s) / 2, 12, s, 15, 4);
+}
+
+fn clear_message() {
+    for x in 0..80 {
+        put_cell(x, 12, 0 as char, 0, 0);
+    }
+    // 글자 칸 0은 투명하므로 그 아래 그림이 다시 보입니다
+}
+
+fn hit_brick(x: int, y: int) -> bool {
+    if y < BY0 or y >= BY0 + BROWS * 6 or x < BX0 or x >= BX0 + BCOLS * 16 {
+        return false;
+    }
+    let col = (x - BX0) / 16;
+    let row = (y - BY0) / 6;
+    if (x - BX0) % 16 >= BW or (y - BY0) % 6 >= BH {
+        return false;                  // 벽돌 사이의 틈
+    }
+    let i = row * BCOLS + col;
+    if bricks[i] == 0 {
+        return false;
+    }
+    bricks[i] = 0;
+    brick_rect(i, BG);
+    remaining -= 1;
+    score += 10 * (BROWS - row);
+    beep(440 + 60 * (BROWS - row), 20);
+    return true;
+}
+
+// 공을 한 프레임 움직입니다. 공을 놓치면 false.
+fn move_ball() -> bool {
+    let nx = ball_x + vx;
+    let ny = ball_y + vy;
+    let px = nx / FIX;
+    let py = ny / FIX;
+    if px < 0 or px > 158 {
+        vx = -vx;
+        nx = ball_x + vx;
+        px = nx / FIX;
+        beep(220, 10);
+    }
+    if py < TOP_WALL {
+        vy = -vy;
+        ny = ball_y + vy;
+        py = ny / FIX;
+        beep(220, 10);
+    }
+    // 벽돌: 공의 네 모서리 중 하나라도 닿으면 튕깁니다
+    if vy != 0 {
+        let hit = hit_brick(px, py) or hit_brick(px + 1, py) or hit_brick(px, py + 1) or hit_brick(px + 1, py + 1);
+        if hit {
+            vy = -vy;
+            ny = ball_y + vy;
+            bounces += 1;
+        }
+    }
+    // 받침대: 맞은 자리에 따라 튕기는 각도가 달라집니다
+    if vy > 0 and py + 1 >= PY and py <= PY + PH and px + 1 >= paddle and px <= paddle + PW {
+        let off = (px + 1) - (paddle + PW / 2);   // -14 .. 14
+        vx = off * 2;
+        if vx == 0 {
+            vx = 1;
+        }
+        vy = -(24 + level * 2);
+        ny = (PY - 2) * FIX;
+        bounces += 1;
+        beep(330, 15);
+    }
+    ball_x = nx;
+    ball_y = ny;
+    return ny / FIX < 100;
+}
+
+fn wait_key_start() -> bool {
+    while true {
+        wait_tick();
+        let c = poll_key();
+        if c == K_ESC {
+            return false;
+        }
+        if c == ' ' or c == K_ENTER {
+            return true;
+        }
+        let k = keys();
+        if k & KEY_ESC != 0 {
+            return false;
+        }
+        if k & (KEY_SPACE | KEY_ENTER) != 0 {
+            return true;
+        }
+    }
+    return true;
+}
+
+fn main() -> int {
+    set_display(3);
+    text_clear_transparent();
+    lives = 3;
+    score = 0;
+    level = 1;
+    paddle = 67;
+    setup_level();
+    reset_ball();
+    draw_paddle(15);
+    draw_ball(15);
+    hud();
+    message(" SPACE: launch   arrows: move   ESC: quit ");
+    let paused = false;
+    let p_was = false;
+    let playing = true;
+    while playing {
+        wait_tick();
+        frames += 1;
+        let k = keys();
+        let c = poll_key();
+        let left = k & (KEY_LEFT | KEY_A) != 0;
+        let right = k & (KEY_RIGHT | KEY_D) != 0;
+        let launch = k & KEY_SPACE != 0;
+        while c != 0 {
+            if c == K_ESC {
+                playing = false;
+            } else if c == K_LEFT or c == 'a' {
+                left = true;
+            } else if c == K_RIGHT or c == 'd' {
+                right = true;
+            } else if c == ' ' {
+                launch = true;
+            } else if c == 'p' {
+                paused = !paused;
+            }
+            c = poll_key();
+        }
+        if k & KEY_ESC != 0 {
+            playing = false;
+        }
+        let p_now = k & KEY_P != 0;
+        if p_now and !p_was {
+            paused = !paused;
+        }
+        p_was = p_now;
+        if paused {
+            continue;
+        }
+        let old_paddle = paddle;
+        if left {
+            paddle = max(paddle - 3, 0);
+        }
+        if right {
+            paddle = min(paddle + 3, 160 - PW);
+        }
+        draw_ball(BG);
+        if paddle != old_paddle {
+            fill_rect(old_paddle, PY, PW, PH, BG);
+            draw_paddle(15);
+        }
+        if !launched {
+            ball_x = (paddle + PW / 2 - 1) * FIX;
+            ball_y = (PY - 2) * FIX;
+            if launch {
+                launched = true;
+                vx = 12;
+                vy = -(24 + level * 2);
+                clear_message();
+            }
+        } else if !move_ball() {
+            lives -= 1;
+            beep(150, 300);
+            hud();
+            if lives == 0 {
+                message(" GAME OVER - SPACE: again   ESC: quit ");
+                if !wait_key_start() {
+                    break;
+                }
+                lives = 3;
+                score = 0;
+                level = 1;
+                setup_level();
+                clear_message();
+            }
+            reset_ball();
+            draw_paddle(15);
+        }
+        draw_ball(15);
+        if remaining == 0 {
+            level += 1;
+            hud();
+            message(" LEVEL CLEAR - SPACE: next level ");
+            if !wait_key_start() {
+                break;
+            }
+            clear_message();
+            setup_level();
+            reset_ball();
+            draw_paddle(15);
+        }
+        if frames % 8 == 0 {
+            hud();
+        }
+    }
+    set_display(1);
+    clear_screen();
+    print("bricks: score ");
+    print_int(score);
+    print(", level ");
+    print_int(level);
+    newline();
+    return 0;
+}

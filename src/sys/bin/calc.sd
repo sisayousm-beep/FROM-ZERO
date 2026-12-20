@@ -1,0 +1,330 @@
+// ═══ calc — 계산기 ══════════════════════════════════════════════════
+// 식을 글자 단위로 읽어 '재귀 하향 파서'로 계산합니다. 우선순위가 낮은
+// 연산부터 높은 연산 순서로 함수가 서로를 부르며 내려갑니다:
+//   식 = 비트OR → 비트XOR → 비트AND → 자리이동 → 덧셈/뺄셈 → 곱셈/나눗셈 → 단항 → 기본
+// Z16의 워드는 16비트이므로 결과는 -32768..32767이고, 넘치면 알려 줍니다.
+//   사용법: calc            대화형 (quit으로 끝)
+//           calc 식         한 번 계산하고 끝
+// 예: (13 + 7) * 3     0x1F & 12     1 << 10     x = 5     x * x - ans
+
+let src: [char; 128];
+let pos: int = 0;
+let err: int = 0;              // 0 = 정상, 1 = 문법 오류, 2 = 0으로 나눔, 3 = 넘침, 4 = 모르는 이름
+let err_at: int = 0;
+let vars: [int; 26];           // a..z
+let ans: int = 0;
+
+fn fail(code: int) {
+    if err == 0 {
+        err = code;
+        err_at = pos;
+    }
+}
+
+fn skip_space() {
+    while src[pos] == ' ' or src[pos] == '\t' {
+        pos += 1;
+    }
+}
+
+fn peek() -> char {
+    skip_space();
+    return src[pos];
+}
+
+fn accept(c: char) -> bool {
+    if peek() == c {
+        pos += 1;
+        return true;
+    }
+    return false;
+}
+
+fn add_ov(a: int, b: int) -> int {
+    let r = a + b;
+    if ((a ^ r) & (b ^ r)) < 0 {
+        fail(3);
+    }
+    return r;
+}
+
+fn sub_ov(a: int, b: int) -> int {
+    let r = a - b;
+    if ((a ^ b) & (a ^ r)) < 0 {
+        fail(3);
+    }
+    return r;
+}
+
+fn mul_ov(a: int, b: int) -> int {
+    let r = a * b;
+    if a != 0 {
+        if (a == -1 and b == -32767 - 1) or r / a != b {
+            fail(3);
+        }
+    }
+    return r;
+}
+
+fn number() -> int {
+    let base = 10;
+    if src[pos] == '0' and (src[pos + 1] == 'x' or src[pos + 1] == 'X') {
+        base = 16;
+        pos += 2;
+    } else if src[pos] == '0' and (src[pos + 1] == 'b' or src[pos + 1] == 'B') {
+        base = 2;
+        pos += 2;
+    }
+    let v: uint = 0;
+    let any = false;
+    while true {
+        let c = to_lower(src[pos]);
+        let d = 99;
+        if is_digit(c) {
+            d = (c - '0') as int;
+        } else if c >= 'a' and c <= 'f' {
+            d = (c - 'a') as int + 10;
+        }
+        if d >= base {
+            break;
+        }
+        let nv = v * (base as uint) + (d as uint);
+        if base == 10 and nv > 32768 {
+            fail(3);
+        }
+        if base != 10 and (v > 0xFFF and base == 16 or v > 0x7FFF and base == 2) {
+            fail(3);
+        }
+        v = nv;
+        any = true;
+        pos += 1;
+    }
+    if !any {
+        fail(1);
+    }
+    return v as int;
+}
+
+fn primary() -> int {
+    let c = peek();
+    if accept('(') {
+        let v = expr();
+        if !accept(')') {
+            fail(1);
+        }
+        return v;
+    }
+    if is_digit(c) {
+        return number();
+    }
+    if is_alpha(c) {
+        let start = pos;
+        while is_alpha(src[pos]) or is_digit(src[pos]) {
+            pos += 1;
+        }
+        let len = pos - start;
+        if len == 3 and src[start] == 'a' and src[start + 1] == 'n' and src[start + 2] == 's' {
+            return ans;
+        }
+        let v = to_lower(src[start]);
+        if len == 1 and v >= 'a' and v <= 'z' {
+            return vars[(v - 'a') as int];
+        }
+        pos = start;
+        fail(4);
+        return 0;
+    }
+    fail(1);
+    return 0;
+}
+
+fn unary() -> int {
+    if accept('-') {
+        let v = unary();
+        if v == -32767 - 1 {
+            fail(3);
+        }
+        return -v;
+    }
+    if accept('+') {
+        return unary();
+    }
+    if accept('~') {
+        return ~unary();
+    }
+    return primary();
+}
+
+fn product() -> int {
+    let v = unary();
+    while err == 0 {
+        if accept('*') {
+            v = mul_ov(v, unary());
+        } else if accept('/') or accept('%') {
+            let op = src[pos - 1];
+            let at = pos;
+            let d = unary();
+            if d == 0 {
+                pos = at;
+                fail(2);
+                return 0;
+            }
+            if v == -32767 - 1 and d == -1 {
+                fail(3);
+                return 0;
+            }
+            if op == '/' {
+                v = v / d;
+            } else {
+                v = v % d;
+            }
+        } else {
+            break;
+        }
+    }
+    return v;
+}
+
+fn sum() -> int {
+    let v = product();
+    while err == 0 {
+        if accept('+') {
+            v = add_ov(v, product());
+        } else if accept('-') {
+            v = sub_ov(v, product());
+        } else {
+            break;
+        }
+    }
+    return v;
+}
+
+fn shift() -> int {
+    let v = sum();
+    while err == 0 {
+        skip_space();
+        if src[pos] == '<' and src[pos + 1] == '<' {
+            pos += 2;
+            v = v << (sum() & 15);
+        } else if src[pos] == '>' and src[pos + 1] == '>' {
+            pos += 2;
+            v = v >> (sum() & 15);
+        } else {
+            break;
+        }
+    }
+    return v;
+}
+
+fn bit_and() -> int {
+    let v = shift();
+    while err == 0 and accept('&') {
+        v = v & shift();
+    }
+    return v;
+}
+
+fn bit_xor() -> int {
+    let v = bit_and();
+    while err == 0 and accept('^') {
+        v = v ^ bit_and();
+    }
+    return v;
+}
+
+fn expr() -> int {
+    let v = bit_xor();
+    while err == 0 and accept('|') {
+        v = v | bit_xor();
+    }
+    return v;
+}
+
+// 한 줄을 계산합니다. "x = 식" 꼴이면 변수에 넣습니다.
+fn evaluate(prefix_cols: int) -> bool {
+    pos = 0;
+    err = 0;
+    let target = -1;
+    skip_space();
+    let c = to_lower(src[pos]);
+    if c >= 'a' and c <= 'z' and !is_alpha(src[pos + 1]) and !is_digit(src[pos + 1]) {
+        let save = pos;
+        pos += 1;
+        if peek() == '=' and src[pos + 1] != '=' {
+            pos += 1;
+            target = (c - 'a') as int;
+        } else {
+            pos = save;
+        }
+    }
+    let v = expr();
+    if err == 0 and peek() != 0 {
+        fail(1);
+    }
+    if err != 0 {
+        if prefix_cols < 0 {
+            // 한 번 계산 모드: 식을 다시 보여 주고 그 아래에 표시합니다
+            print("  ");
+            println(src);
+            prefix_cols = 2;
+        }
+        for i in 0..prefix_cols + err_at {
+            putc(' ');
+        }
+        set_color(12, 0);
+        print("^ ");
+        if err == 1 {
+            println("syntax error");
+        } else if err == 2 {
+            println("division by zero");
+        } else if err == 3 {
+            println("overflow: the result does not fit in 16 bits (-32768..32767)");
+        } else {
+            println("unknown name (use ans or a single letter a-z)");
+        }
+        set_color(15, 0);
+        return false;
+    }
+    ans = v;
+    if target >= 0 {
+        vars[target] = v;
+    }
+    set_color(14, 0);
+    print("= ");
+    print_int(v);
+    set_color(7, 0);
+    print("   hex ");
+    print_hex(v as uint);
+    print("   bin ");
+    print_bin(v as uint, 16);
+    set_color(15, 0);
+    newline();
+    return true;
+}
+
+fn main() -> int {
+    get_args(src, 128);
+    if src[0] != 0 {
+        if evaluate(-1) {
+            return 0;
+        }
+        return 1;
+    }
+    set_color(14, 0);
+    println("calc - 16-bit integer calculator. Operators: + - * / % & | ^ ~ << >> ( )");
+    set_color(7, 0);
+    println("numbers: 42 0x2A 0b101010   variables: a-z (x = 5), ans   'quit' to leave");
+    set_color(15, 0);
+    while true {
+        print("calc> ");
+        let n = read_line(src, 120);
+        if n == 0 {
+            continue;
+        }
+        if streq(src, "quit") or streq(src, "exit") or streq(src, "q") {
+            break;
+        }
+        evaluate(6);
+    }
+    return 0;
+}

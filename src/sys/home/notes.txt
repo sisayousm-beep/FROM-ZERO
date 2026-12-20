@@ -1,0 +1,5 @@
+My notes
+--------
+- A NAND gate is enough to build every other gate.
+- 13 + 7 = 20 is 0000000000001101 + 0000000000000111 = 0000000000010100.
+- The kernel lives below 6000; programs live above it.
