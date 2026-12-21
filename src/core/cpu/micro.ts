@@ -78,6 +78,31 @@ export class MicroCPU {
     this.alu = alu ?? new GateALU(16);
   }
 
+  /**
+   * 주어진 마이크로 연산 목록을 그 순서대로 한 클록씩 실행한다 (Journey: "제어 장치가
+   * 되어 보기"). 보통은 IR을 채우는 순간 해독기가 다음 마이크로 연산들을 고르지만,
+   * 여기서는 목록 자체가 제어 신호의 순서다. 명령 경계에서 시작해 경계로 돌아온다.
+   */
+  runScript(ops: MicroOp[]): CycleRecord[] {
+    const recs: CycleRecord[] = [];
+    this.scripted = true;
+    this.seq = ops;
+    this.upc = 0;
+    this.phase = 'instr';
+    try {
+      while (this.upc < this.seq.length && this.m.state === 'running') {
+        const r = this.step();
+        if (!r) break;
+        recs.push(r);
+      }
+    } finally {
+      this.scripted = false;
+      this.sync();
+    }
+    return recs;
+  }
+  private scripted = false;
+
   /** Re-synchronise after the machine was reset or driven by the other executor. */
   sync(): void {
     this.seq = [];
@@ -364,7 +389,7 @@ export class MicroCPU {
         rec.signals.push('IR LOAD');
         rec.writes.push({ dst: 'IR', val: this.ir });
       }
-      this.decode();
+      if (!this.scripted) this.decode();
     }
     this.upc++;
 

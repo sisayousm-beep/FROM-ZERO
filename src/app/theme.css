@@ -3936,3 +3936,19 @@ table.tt .tt-out {
 .src-info > .src-outline {
   flex: 1 0 300px;
 }
+.lab-canvas:focus {
+  outline: none;
+}
+.lab-canvas:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.lp-badge {
+  font-size: 10px;
+  text-anchor: middle;
+  fill: var(--blue);
+  font-family: var(--sans);
+}
+.lp-badge.ref {
+  fill: var(--ink-3);
+}

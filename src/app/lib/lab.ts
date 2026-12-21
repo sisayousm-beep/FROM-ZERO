@@ -129,6 +129,71 @@ export interface LabIssue {
   part?: string;
 }
 
+/**
+ * 부품 대신 쓰는 회로 (누적 구축). Journey에서 학습자가 만든 회로가 시험을
+ * 통과하면, 다음 실습에서 같은 종류의 부품(예: XOR)은 기준 칩 대신 그 회로로
+ * 만들어집니다. 회로의 입력 단자('in' 부품의 이름)와 출력 단자('out' 부품의
+ * 이름)가 부품의 핀에 순서대로 이어집니다.
+ */
+export interface PartOverride {
+  circuit: Circuit;
+  /** 부품의 입력 핀 i ↔ 이 이름의 입력 단자. */
+  inputs: string[];
+  /** 부품의 출력 핀 i ↔ 이 이름의 출력 단자. */
+  outputs: string[];
+}
+export type Overrides = Partial<Record<PartKind, PartOverride>>;
+
+const MAX_NESTING = 8;
+
+/** 부품 하나를 NAND 망으로 만든다: 바꿔 쓸 회로가 있으면 그것으로, 없으면 기준 칩으로. */
+function buildPart(nl: Netlist, kind: PartKind, ins: Net[], overrides: Overrides, depth: number): Net[] {
+  const ov = overrides[kind];
+  if (ov) {
+    // 자기 자신 안에서 같은 종류를 다시 바꿔 쓰지 않는다 (무한히 들어가지 않도록)
+    const rest: Overrides = { ...overrides };
+    delete rest[kind];
+    return instantiate(nl, ov, ins, rest, depth + 1);
+  }
+  const def = PART_DEFS[kind];
+  return def.build ? def.build(nl, ins) : [];
+}
+
+/** 회로를 부품처럼 netlist 안에 펼친다. 돌려주는 값은 출력 단자들의 전선. */
+export function instantiate(nl: Netlist, ov: PartOverride, ins: Net[], overrides: Overrides = {}, depth = 0): Net[] {
+  if (depth > MAX_NESTING) throw new Error('부품 안에 부품이 너무 깊이 들어 있습니다');
+  const c = ov.circuit;
+  const inNets = new Map<string, Net[]>();
+  const outNets = new Map<string, Net[]>();
+  for (const p of c.parts) {
+    const def = PART_DEFS[p.kind];
+    if (!def) continue;
+    const pins = def.inputs.map(() => nl.net());
+    inNets.set(p.id, pins);
+    let outs: Net[];
+    if (p.kind === 'in') {
+      const k = ov.inputs.indexOf(p.label ?? p.id);
+      outs = [k >= 0 && k < ins.length ? ins[k] : LOW];
+    } else if (p.kind === 'clock' || p.kind === 'const0') outs = [LOW];
+    else if (p.kind === 'const1') outs = [HIGH];
+    else outs = buildPart(nl, p.kind, pins, overrides, depth);
+    outNets.set(p.id, outs);
+  }
+  const driven = new Set<string>();
+  for (const w of c.wires) {
+    const src = outNets.get(w.from.part)?.[w.from.pin];
+    const dst = inNets.get(w.to.part)?.[w.to.pin];
+    const key = w.to.part + ':' + w.to.pin;
+    if (src === undefined || dst === undefined || driven.has(key)) continue;
+    driven.add(key);
+    nl.alias(src, dst);
+  }
+  return ov.outputs.map((name) => {
+    const p = c.parts.find((q) => q.kind === 'out' && (q.label ?? q.id) === name);
+    return p ? inNets.get(p.id)![0] : LOW;
+  });
+}
+
 /** A circuit turned into a netlist and running on the gate simulator. */
 export class LabSim {
   readonly nl = new Netlist();
@@ -144,7 +209,10 @@ export class LabSim {
   readonly issues: LabIssue[] = [];
   readonly hasLoop: boolean;
 
-  constructor(readonly circuit: Circuit) {
+  constructor(
+    readonly circuit: Circuit,
+    readonly overrides: Overrides = {},
+  ) {
     const nl = this.nl;
     for (const p of circuit.parts) {
       const def = PART_DEFS[p.kind];
@@ -161,9 +229,9 @@ export class LabSim {
         const n = nl.net(p.id);
         nl.alias(n, p.kind === 'const1' ? HIGH : LOW);
         outs = [n];
-      } else if (def.build) {
+      } else if (def.build || overrides[p.kind]) {
         nl.begin('Part', {}, p.id);
-        outs = def.build(nl, ins);
+        outs = buildPart(nl, p.kind, ins, overrides, 0);
         nl.end({ out: outs });
       }
       this.outNets.set(p.id, outs);
@@ -323,7 +391,7 @@ export interface TruthTable {
  * Enumerate every combination of the switches (≤ 8) and read every lamp,
  * each row from a fresh power-on so stored state cannot leak between rows.
  */
-export function truthTable(c: Circuit): TruthTable | null {
+export function truthTable(c: Circuit, overrides: Overrides = {}): TruthTable | null {
   const ins0 = c.parts.filter((p) => p.kind === 'in' || p.kind === 'clock');
   const outs = c.parts.filter((p) => p.kind === 'out' || p.kind === 'hex');
   if (!ins0.length || !outs.length || ins0.length > 8) return null;
@@ -331,7 +399,7 @@ export function truthTable(c: Circuit): TruthTable | null {
   let unstable = false;
   // work on a copy: the rows move the switches
   c = { ...c, parts: c.parts.map((p) => ({ ...p })) };
-  const lab = new LabSim(c);
+  const lab = new LabSim(c, overrides);
   const ins = c.parts.filter((p) => p.kind === 'in' || p.kind === 'clock');
   for (let k = 0; k < 1 << ins.length; k++) {
     ins.forEach((p, i) => (p.value = (k >> (ins.length - 1 - i)) & 1));
