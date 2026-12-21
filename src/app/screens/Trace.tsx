@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { recordFlagship, type FlagshipTrace, type TraceInstr } from '../lib/trace';
 import { hex4, bin16 } from '../lib/format';
 import { EncodedWord, fieldInfo } from '../components/Encoding';
-import { GateGraph } from '../components/GateGraph';
+import { GateGraph, adderChipKo } from '../components/GateGraph';
 import { typeStr } from '../../core/seed/types';
 import type { Expr } from '../../core/seed/ast';
 import { go } from '../router';
@@ -534,9 +534,6 @@ function AdderChain({ t, bit, onBit }: { t: FlagshipTrace; bit: number; onBit: (
   );
 }
 
-const CHIP_KO = (c: string) =>
-  c.startsWith('ha1/xor') ? '반가산기1 XOR' : c.startsWith('ha1/and') ? '반가산기1 AND' : c.startsWith('ha2/xor') ? '반가산기2 XOR' : c.startsWith('ha2/and') ? '반가산기2 AND' : c.startsWith('or') ? 'OR' : c;
-
 function AdderGates({ t, bit }: { t: FlagshipTrace; bit: number }) {
   const { gates, topology, outputs, trace } = t.alu!;
   const g = gates[bit];
@@ -564,7 +561,7 @@ function AdderGates({ t, bit }: { t: FlagshipTrace; bit: number }) {
           { name: 'sum', gate: outputs.sum },
           { name: 'cout', gate: outputs.cout },
         ]}
-        caption={(i) => CHIP_KO(g[i].chip)}
+        caption={(i) => adderChipKo(g[i].chip)}
         height={330}
       />
       <div className="small muted kr">

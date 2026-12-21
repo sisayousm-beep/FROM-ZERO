@@ -6,6 +6,16 @@
  */
 import { useMemo } from 'react';
 
+/** 전가산기 안 칩 경로(ha1/xor …)를 화면용 한국어 이름으로. */
+export function adderChipKo(c: string): string {
+  if (c.startsWith('ha1/xor')) return '반가산기1 XOR';
+  if (c.startsWith('ha1/and')) return '반가산기1 AND';
+  if (c.startsWith('ha2/xor')) return '반가산기2 XOR';
+  if (c.startsWith('ha2/and')) return '반가산기2 AND';
+  if (c.startsWith('or')) return 'OR';
+  return c;
+}
+
 export interface GateValue {
   a: number;
   b: number;
