@@ -8,7 +8,7 @@
  * The test-suite checks that both produce identical results and flags
  * (exhaustively for 4- and 8-bit widths, randomly + boundary values for 16).
  */
-import { ALU, ALUOP } from './chips';
+import { ALU, ALUOP, type FullAdderFn } from './chips';
 import { compile, Netlist, type Net } from './netlist';
 import { Sim } from './sim';
 
@@ -110,14 +110,19 @@ export class GateALU {
   lastTrace: AluTrace | null = null;
   operations = 0;
 
-  constructor(width = 16) {
+  /**
+   * @param fullAdder builds each of the adder's full adders; by default the
+   *   chip-library one (15 NANDs). Journey passes the learner's own circuit,
+   *   so the CPU then adds with what the learner built.
+   */
+  constructor(width = 16, fullAdder?: FullAdderFn) {
     this.width = width;
     const nl = new Netlist();
     const a = nl.inputs(width, 'A');
     const b = nl.inputs(width, 'B');
     const op = nl.inputs(4, 'OP');
     const cin = nl.input('CIN');
-    this.pins = ALU(nl, a, b, op, cin);
+    this.pins = ALU(nl, a, b, op, cin, fullAdder);
     this.nl = nl;
     this.sim = new Sim(compile(nl));
     const fas = nl.find('FullAdder', this.pins.instId);

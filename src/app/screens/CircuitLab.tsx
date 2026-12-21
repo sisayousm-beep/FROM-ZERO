@@ -22,6 +22,7 @@ import {
 import { LAB_EXAMPLES } from '../lib/labExamples';
 import { GateGraph } from '../components/GateGraph';
 import { CircuitBoard, type BoardHandle, type BoardSel } from '../components/CircuitBoard';
+import { useRoute } from '../router';
 
 const PALETTE: [string, PartKind[]][] = [
   ['L0 입력과 출력', ['in', 'clock', 'const0', 'const1', 'out', 'hex']],
@@ -139,6 +140,15 @@ export default function CircuitLab() {
     setDelays(0);
     setTimeout(() => fit(copy), 30);
   };
+
+  // #/lab?ex=xor4: 다른 화면(Journey 등)에서 예제를 바로 열기
+  const route = useRoute();
+  const exParam = route.query.ex;
+  useEffect(() => {
+    const x = exParam ? LAB_EXAMPLES.find((y) => y.id === exParam) : undefined;
+    if (x && x.id !== exampleId) load(x.circuit, x.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exParam]);
 
   const exportFile = () => {
     const blob = new Blob([JSON.stringify({ ...circuit, format: 'from-zero-circuit/1' }, null, 1)], { type: 'application/json' });

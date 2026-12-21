@@ -13,6 +13,8 @@ import { MicroCPU } from '../../core/cpu/micro';
 import { classify, MEM } from '../../core/isa/isa';
 import type { MicroOp } from '../../core/cpu/microcode';
 import { GateALU } from '../../core/logic/alu';
+import { compileProgram, programImage, USER_ORIGIN } from '../../sys/build';
+import { DawnVM, diskWith } from '../../sys/headless';
 
 export interface CaseResult {
   label: string;
@@ -185,7 +187,7 @@ export function gradeAsm(source: string, tests: AsmTest[], opts: AsmOptions = {}
   if (opts.forbid?.length) {
     for (const [addr, w] of a.memory) {
       const k = classify(w);
-      if (opts.forbid.includes(k) && a.srcLines.has(addr)) problems.push(`이 실습에서는 ${k.toUpperCase()} 명령을 쓰지 않습니다 (주소 ${addr.toString(16).toUpperCase()}).`);
+      if (opts.forbid.includes(k) && a.asmLines.has(addr)) problems.push(`이 실습에서는 ${k.toUpperCase()} 명령을 쓰지 않습니다 (주소 ${addr.toString(16).toUpperCase()}).`);
     }
   }
   if (a.size === 0) problems.push('명령이 하나도 없습니다.');
@@ -338,3 +340,88 @@ export function gradeMicro(order: MicroOp[], setups: MicroSetup[]): Grade & { tr
 function flagText(f: number): string {
   return ['Z', 'C', 'N', 'V'].filter((_, i) => f & (1 << i)).join('') || '없음';
 }
+
+// ── 비트 ─────────────────────────────────────────────────────────
+
+/** 학습자가 켠 비트들이 나타내는 값이 목표와 같은지 본다. */
+export function gradeBits(value: number, target: number, width: number, show: (v: number) => string): Grade {
+  const mask = width >= 16 ? 0xffff : (1 << width) - 1;
+  const ok = (value & mask) === (target & mask);
+  return passFail([{ label: '켠 비트들이 나타내는 값', ok, expected: show(target & mask), actual: show(value & mask) }], [], '확인');
+}
+
+// ── DAWN 프로그램 ────────────────────────────────────────────────
+
+export interface ProgramScenario {
+  /** 셸에 칠 명령 줄 (프로그램 이름과 인자). */
+  command: string;
+  /** 프로그램이 키보드를 기다리기 시작하면 칠 글 (엔터 포함하지 않음). */
+  input?: string;
+}
+
+export interface ProgramRun {
+  scenario: ProgramScenario;
+  /** 프로그램이 출력한 글 (명령 줄과 다음 프롬프트는 뺌). */
+  out: string;
+  /** 셸 프롬프트로 돌아왔는가. */
+  finished: boolean;
+}
+
+/** 실행 결과를 보고 사례마다 맞는지 판단한다 (실습마다 다름). */
+export type ProgramCheck = (runs: ProgramRun[], vm: DawnVM) => CaseResult[];
+
+/**
+ * DAWN 프로그램을 채점한다: 실제 컴파일러로 컴파일해 시스템 디스크의 사본에
+ * /bin/NAME으로 넣고, 그 디스크로 컴퓨터를 켜서(부트 ROM → 커널 → 셸) 셸에
+ * 명령을 치고, 화면에 나온 글과 디스크, 메모리를 살핀다.
+ */
+export function gradeProgram(
+  source: string,
+  name: string,
+  scenarios: ProgramScenario[],
+  check: ProgramCheck,
+): Grade & { errors: { line: number; message: string }[]; words: number; image: Uint16Array | null; runs: ProgramRun[]; screen: string } {
+  const none = { image: null, runs: [] as ProgramRun[], screen: '' };
+  const b = compileProgram(source, name + '.sd');
+  if (!b.ok || !b.asmResult) {
+    const errors = b.errors.map((e) => ({ line: e.line, message: e.message }));
+    return { ok: false, cases: [], problems: errors.map((e) => `${e.line}줄: ${e.message}`), summary: '컴파일하지 못했습니다.', errors, words: 0, ...none };
+  }
+  const image = programImage(b.asmResult, USER_ORIGIN);
+  const vm = new DawnVM(diskWith([{ path: `/bin/${name}`, data: image }]));
+  const boot = vm.boot();
+  if (!/> $/.test(boot)) return { ...passFail([], ['컴퓨터가 셸까지 켜지지 않았습니다.'], ''), errors: [], words: image.length, ...none, image };
+  const runs: ProgramRun[] = [];
+  for (const sc of scenarios) {
+    vm.take();
+    vm.type(sc.command + '\n');
+    if (sc.input !== undefined) {
+      // 프로그램이 키보드를 기다릴 때까지 돌린다 (CPU가 WAIT으로 쉬는 상태)
+      for (let i = 0; i < 40 && !(vm.m.state === 'waiting' && vm.m.dev.kbdBuf.length === 0 && i > 0); i++) vm.runFor(500_000);
+      vm.type(sc.input + '\n');
+    }
+    const raw = vm.untilPrompt(40_000_000);
+    const finished = /> $/.test(raw);
+    let out = raw.replace(/\r/g, '');
+    const nl = out.indexOf('\n');
+    out = nl >= 0 ? out.slice(nl + 1) : ''; // 셸이 되돌려 보여 준 명령 줄
+    // 다음 프롬프트("/home> ")만 지운다. 프로그램이 줄을 바꾸지 않고 끝나면 프롬프트가 같은 줄에 붙는다.
+    if (finished) out = out.replace(/\/[^\s>]*> $/, '');
+    runs.push({ scenario: sc, out, finished });
+    if (!finished) break;
+  }
+  const cases = check(runs, vm);
+  const stuck = runs.find((r) => !r.finished);
+  const problems = stuck ? [`'${stuck.scenario.command}'이(가) 끝나지 않아 셸로 돌아오지 않았습니다 (반복문이 끝나는지 확인하세요).`] : [];
+  return { ...passFail(cases, problems, '확인'), errors: [], words: image.length, image, runs, screen: vm.screen() };
+}
+
+/** 글을 비교하기 좋게: 줄 끝 빈칸과 맨 끝 빈 줄을 지운다. */
+export const tidy = (s: string) =>
+  s
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .replace(/\n+$/, '');
+
+export { s16, u16 };

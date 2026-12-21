@@ -201,14 +201,17 @@ export function FULLADDER(nl: Netlist, a: Net, b: Net, c: Net, name?: string): {
  * Ripple-carry adder. `cm` is the carry INTO the most significant bit, used
  * for the signed-overflow flag (V = cm XOR cout).
  */
-export function ADDER(nl: Netlist, a: Net[], b: Net[], cin: Net = LOW): { sum: Net[]; cout: Net; cm: Net } {
+/** A full adder builder: the chip below, or (Journey) a circuit the learner built. */
+export type FullAdderFn = (nl: Netlist, a: Net, b: Net, c: Net, name?: string) => { sum: Net; carry: Net };
+
+export function ADDER(nl: Netlist, a: Net[], b: Net[], cin: Net = LOW, fullAdder: FullAdderFn = FULLADDER): { sum: Net[]; cout: Net; cm: Net } {
   nl.begin(`Adder${a.length}`, { a, b, cin });
   const sum: Net[] = [];
   let c = cin;
   let cm = cin;
   for (let i = 0; i < a.length; i++) {
     if (i === a.length - 1) cm = c;
-    const fa = FULLADDER(nl, a[i], b[i], c, `fa${i}`);
+    const fa = fullAdder(nl, a[i], b[i], c, `fa${i}`);
     sum.push(fa.sum);
     c = fa.carry;
   }
@@ -318,7 +321,7 @@ export interface AluPins {
  * Flags: Z (result is zero), N (sign bit), C (carry out / borrow / last bit
  * shifted out), V (signed overflow, arithmetic only).
  */
-export function ALU(nl: Netlist, a: Net[], b: Net[], op: Net[], cin: Net): AluPins {
+export function ALU(nl: Netlist, a: Net[], b: Net[], op: Net[], cin: Net, fullAdder: FullAdderFn = FULLADDER): AluPins {
   const W = a.length;
   const instId = nl.begin(`ALU${W}`, { a, b, op, cin }, 'alu');
   const [o0, o1, o2, o3] = op;
@@ -327,7 +330,7 @@ export function ALU(nl: Netlist, a: Net[], b: Net[], op: Net[], cin: Net): AluPi
   nl.begin('ArithUnit', { a, b, op, cin }, 'arith');
   const bInv = b.map((x) => XOR(nl, x, o1)); // subtract ⇒ invert B
   const cinAdder = MUX(nl, o1, XOR(nl, cin, o1), o0); // ADD:0 ADC:C SUB:1 SBC:¬C
-  const add = ADDER(nl, a, bInv, cinAdder);
+  const add = ADDER(nl, a, bInv, cinAdder, fullAdder);
   const cArith = XOR(nl, add.cout, o1); // subtract ⇒ carry flag means borrow
   const vArith = XOR(nl, add.cm, add.cout);
   nl.end({ sum: add.sum, c: cArith, v: vArith });
