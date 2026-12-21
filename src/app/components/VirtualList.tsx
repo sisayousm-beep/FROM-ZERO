@@ -11,6 +11,8 @@ export function VirtualList({
   scrollTo,
   className,
   header,
+  scrollKey,
+  onView,
 }: {
   count: number;
   rowHeight?: number;
@@ -19,6 +21,10 @@ export function VirtualList({
   scrollTo?: number | null;
   className?: string;
   header?: ReactNode;
+  /** Change this to scroll to `scrollTo` again even if the row number did not change. */
+  scrollKey?: number;
+  /** Told which rows are on screen (first, last exclusive) whenever that changes. */
+  onView?: (first: number, last: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
@@ -35,7 +41,10 @@ export function VirtualList({
     if (!el || scrollTo === null || scrollTo === undefined || scrollTo < 0) return;
     const y = scrollTo * rowHeight;
     if (y < el.scrollTop || y > el.scrollTop + el.clientHeight - rowHeight * 2) el.scrollTop = Math.max(0, y - el.clientHeight / 3);
-  }, [scrollTo, rowHeight]);
+  }, [scrollTo, rowHeight, scrollKey]);
+  const visFirst = Math.floor(top / rowHeight);
+  const visLast = Math.min(count, Math.ceil((top + h) / rowHeight));
+  useEffect(() => onView?.(visFirst, visLast), [visFirst, visLast, onView]);
   const first = Math.max(0, Math.floor(top / rowHeight) - 10);
   const last = Math.min(count, Math.ceil((top + h) / rowHeight) + 10);
   const rows: ReactNode[] = [];

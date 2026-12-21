@@ -29,6 +29,7 @@ export type ToWorker =
   | { type: 'readfile'; id: number; path: string }
   | { type: 'listdir'; id: number; path: string }
   | { type: 'factory'; id: number }
+  | { type: 'poke'; id: number; addr: number; value: number }
   | { type: 'flush' };
 
 export interface KernelView {
@@ -114,6 +115,8 @@ export interface SnapshotData {
   regs: RegSnapshot;
   instret: number;
   kernel: KernelView;
+  powered: boolean;
+  palette: number[];
 }
 
 export interface DirListing {

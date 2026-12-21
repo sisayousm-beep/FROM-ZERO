@@ -40,7 +40,6 @@ const PRESETS: { id: WatchPreset; label: string }[] = [
   { id: 'kernel', label: '커널 0410' },
 ];
 
-let autoPowered = false;
 
 function stateLabel(f: Frame | null): { led: string; text: string } {
   if (!f || !f.powered) return { led: '', text: '꺼짐 (off)' };
@@ -77,10 +76,7 @@ export default function Computer() {
 
   // Switch the machine on the first time this screen is opened.
   useEffect(() => {
-    if (st.ready && f && !f.powered && !autoPowered) {
-      autoPowered = true;
-      vm.send({ type: 'power', on: true });
-    }
+    if (st.ready && f) vm.autoPowerOn(f.powered);
   }, [st.ready, f]);
 
   useEffect(() => {

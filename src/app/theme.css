@@ -2538,3 +2538,501 @@ table.tt .tt-out {
     grid-template-columns: 1fr;
   }
 }
+
+/* ── 메모리 탐색기 ─────────────────────────────────────────────────── */
+.mem {
+  max-width: 1720px;
+  margin: 0 auto;
+}
+.mem-wait {
+  border-top: 1px solid var(--ink);
+  padding-top: 14px;
+}
+.mem-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--ink);
+  padding: 9px 0 10px;
+}
+.mem-bar .sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--rule);
+  margin: 0 4px;
+}
+.mem-bar .grow,
+.mem-tools .grow,
+.mem-legend .grow {
+  flex: 1;
+}
+.mem-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.mem-grid {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr) 360px;
+  gap: 18px;
+  height: max(560px, calc(100vh - 236px));
+}
+.mem-left {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 8px;
+  min-height: 0;
+  border-top: 1px solid var(--ink);
+  padding-top: 6px;
+}
+.mem-mapbar {
+  display: block;
+  width: 118px;
+  height: 100%;
+  cursor: crosshair;
+  overflow: visible;
+}
+.mm-tick {
+  stroke: var(--ink-3);
+  stroke-width: 1;
+}
+.mm-lbl {
+  font-size: 10px;
+  fill: var(--ink-3);
+  font-family: var(--mono);
+}
+.mm-frame {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+.mm-act {
+  fill: var(--signal);
+}
+.mm-view {
+  fill: rgba(43, 89, 195, 0.12);
+  stroke: var(--blue);
+  stroke-width: 1.5;
+}
+.mm-sel {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.mm-mark path {
+  fill: var(--blue);
+}
+.mm-mark.pc path {
+  fill: var(--signal);
+}
+.mm-mark text {
+  font-size: 10px;
+  font-family: var(--mono);
+  fill: var(--ink-2);
+}
+.mem-regions {
+  min-height: 0;
+  overflow: auto;
+}
+.mem-regions ol {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.mem-regions li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  grid-template-areas: 'sw name name' '. range size';
+  gap: 0 6px;
+  padding: 4px 4px 5px;
+  border-bottom: 1px solid #e6e2d8;
+  cursor: pointer;
+  align-items: center;
+}
+.mem-regions li:hover {
+  background: var(--paper-2);
+}
+.mem-regions li.on {
+  background: var(--paper-3);
+  box-shadow: inset 2px 0 0 var(--ink);
+}
+.mem-regions .swatch {
+  grid-area: sw;
+}
+.mem-regions .rn {
+  grid-area: name;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.mem-regions .rr {
+  grid-area: range;
+  font-size: 11px;
+  color: var(--blue);
+}
+.mem-regions .rs {
+  grid-area: size;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+/* 영역 종류의 색: 지도 막대(fill), 견본(background), 줄 머리(background) */
+.rk-rom {
+  fill: #5f5e58;
+  background: #5f5e58;
+}
+.rk-table {
+  fill: #a2702e;
+  background: #a2702e;
+}
+.rk-code {
+  fill: #2b59c3;
+  background: #2b59c3;
+}
+.rk-bss {
+  fill: #93a9db;
+  background: #93a9db;
+}
+.rk-heap {
+  fill: #3f8a5c;
+  background: #3f8a5c;
+}
+.rk-free {
+  fill: #e2ded4;
+  background: #e2ded4;
+}
+.rk-stack {
+  fill: #cf9227;
+  background: #cf9227;
+}
+.rk-video {
+  fill: #7a5aa6;
+  background: #7a5aa6;
+}
+.mem-center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-top: 1px solid var(--ink);
+  padding-top: 8px;
+  gap: 7px;
+}
+.mem-tools .label {
+  margin-right: -2px;
+}
+.mem-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mem-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ink);
+  background: #fbfaf7;
+  outline: none;
+}
+.mem-view:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.mem-list {
+  font-size: 12.5px;
+}
+.mrow {
+  display: flex;
+  align-items: stretch;
+  height: 20px;
+  line-height: 20px;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.mrow:hover {
+  background: #f1eee6;
+}
+.mhead {
+  height: 24px;
+  line-height: 24px;
+  font-size: 11px;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--ink);
+  background: var(--paper);
+}
+.mhead:hover {
+  background: var(--paper);
+}
+.mgut {
+  width: 5px;
+  flex: none;
+}
+.mhead .mgut {
+  background: none;
+}
+.ma {
+  width: 52px;
+  flex: none;
+  padding-left: 8px;
+  color: var(--blue);
+}
+.mcs {
+  display: flex;
+  flex: none;
+}
+.mc {
+  padding: 0 4px;
+  cursor: pointer;
+}
+.mhead .mc {
+  cursor: default;
+}
+.mc.z {
+  color: #aaa69c;
+}
+.mc.sym {
+  box-shadow: inset 2px 0 0 var(--blue);
+}
+.mc.wr {
+  box-shadow: inset 0 -2px 0 #e9a58f;
+}
+.mc.chg {
+  background: var(--signal-soft);
+  color: var(--signal-ink);
+}
+.mc.hit {
+  background: #f1df9a;
+}
+.mc.pc {
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+}
+.mc.sp {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.mc.sel {
+  background: var(--ink);
+  color: var(--paper);
+}
+.masc {
+  flex: none;
+  margin-left: 14px;
+  color: var(--ink-2);
+}
+.msym {
+  flex: 1;
+  min-width: 0;
+  margin-left: 14px;
+  padding-right: 8px;
+  color: var(--blue);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mem-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  color: var(--ink-2);
+}
+.mem-legend .lg {
+  display: inline-block;
+  width: 22px;
+  height: 12px;
+  vertical-align: -2px;
+  margin-right: 3px;
+  border: 1px solid var(--rule);
+  background: #fbfaf7;
+}
+.mem-legend .lg.chg {
+  background: var(--signal-soft);
+}
+.mem-legend .lg.wr {
+  box-shadow: inset 0 -2px 0 #e9a58f;
+}
+.mem-legend .lg.pc {
+  border: 2px solid var(--signal);
+}
+.mem-legend .lg.sp {
+  border: 2px solid var(--blue);
+}
+.mem-legend .lg.sym {
+  box-shadow: inset 2px 0 0 var(--blue);
+}
+.mem-right {
+  min-height: 0;
+  overflow: auto;
+  padding-right: 2px;
+}
+.mem-insp {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.mi-addr {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.mi-addr .num:first-child {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--blue);
+  letter-spacing: 0.02em;
+}
+.mi-region {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mi-vals {
+  display: grid;
+  grid-template-columns: max-content 1fr max-content 1fr;
+  gap: 2px 10px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  padding: 6px 0;
+}
+.mi-bits .bits {
+  flex-wrap: nowrap;
+}
+.mi-bitno {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 330px;
+  font-size: 10px;
+}
+.mi-block {
+  border-left: 2px solid var(--rule);
+  padding: 2px 0 2px 10px;
+}
+.mi-block p {
+  margin: 3px 0 0;
+}
+.mi-asm {
+  font-size: 14px;
+  font-weight: 600;
+}
+.mi-str {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: pre-wrap;
+  word-break: break-all;
+  margin-top: 2px;
+}
+.mi-text {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 4px;
+}
+.mi-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 40px;
+  font-size: 24px;
+  font-weight: 600;
+  border: 1px solid #000;
+  flex: none;
+}
+.mi-px {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.mi-pxc {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.mi-pxs {
+  display: block;
+  width: 30px;
+  height: 30px;
+  border: 1px solid #000;
+}
+.mi-age {
+  color: var(--ink-2);
+}
+.mi-edit {
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
+}
+.mi-edit .label {
+  margin-bottom: 5px;
+}
+.mi-edit p {
+  margin: 6px 0 0;
+  line-height: 1.55;
+}
+.linkish {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--blue);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.mem-stack h3 .seg button {
+  height: 22px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.mem-stack p {
+  margin: 0 0 8px;
+  line-height: 1.55;
+}
+.st-list {
+  border-top: 1px solid var(--rule);
+}
+.st-row {
+  display: grid;
+  grid-template-columns: 34px 44px 44px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  height: 21px;
+  border-bottom: 1px solid #ebe7dd;
+  cursor: pointer;
+  font-size: 12px;
+}
+.st-row:hover {
+  background: var(--paper-2);
+}
+.st-row.on {
+  background: var(--paper-3);
+}
+.st-tag {
+  color: var(--signal-ink);
+  font-size: 11px;
+  text-align: right;
+}
+.st-a {
+  color: var(--blue);
+}
+.st-n {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1280px) {
+  .mem-grid {
+    grid-template-columns: 300px minmax(0, 1fr);
+    height: auto;
+  }
+  .mem-left,
+  .mem-center {
+    height: max(560px, calc(100vh - 236px));
+  }
+  .mem-right {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+}

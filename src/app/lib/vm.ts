@@ -33,6 +33,17 @@ class VmClient {
   video: { text: Uint16Array; fb: Uint16Array } = { text: new Uint16Array(2000), fb: new Uint16Array(4000) };
   /** Called for every TONE the machine plays. */
   onTone: ((freq: number, ms: number) => void) | null = null;
+  private autoPowered = false;
+
+  /**
+   * Switch the machine on the first time a screen that shows it is opened
+   * (once per page load; after that the power switch is the user's).
+   */
+  autoPowerOn(powered: boolean): void {
+    if (this.autoPowered || !this.state.ready) return;
+    this.autoPowered = true;
+    if (!powered) this.send({ type: 'power', on: true });
+  }
 
   start(): void {
     if (this.worker) return;
@@ -79,6 +90,10 @@ class VmClient {
   }
   factory(): Promise<void> {
     return this.request<void>({ type: 'factory' });
+  }
+  /** 실행 중인 기계의 메모리 한 낱말을 바꾼다(ROM은 거절). */
+  poke(addr: number, value: number): Promise<void> {
+    return this.request<void>({ type: 'poke', addr, value });
   }
 
   private receive(msg: FromWorker): void {

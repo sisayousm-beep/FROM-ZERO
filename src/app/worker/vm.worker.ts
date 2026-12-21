@@ -435,7 +435,8 @@ async function init(): Promise<void> {
     kernelSymbols: pub(ksym),
     programSymbols,
     romWords: sys.romAsm.size,
-    bootRomSymbols: pub(sys.romAsm.symbols),
+    // 부트 ROM은 손으로 쓴 어셈블리라 포트 번호 같은 .equ 상수가 섞여 있다: 주소인 레이블만 보낸다.
+    bootRomSymbols: pub(sys.romAsm.symbols).filter(([n]) => sys!.romAsm.labels.has(n)),
   });
   statT0 = performance.now();
   schedule(0);
@@ -497,7 +498,15 @@ function handle(msg: ToWorker): void {
       break;
     case 'snapshot': {
       if (!m) return reply(msg.id, false, undefined, 'not ready');
-      const data: SnapshotData = { mem: m.mem.slice(), stamps: m.writeStamp.slice(), regs: m.regs(), instret: m.instret, kernel: kernelView() };
+      const data: SnapshotData = {
+        mem: m.mem.slice(),
+        stamps: m.writeStamp.slice(),
+        regs: m.regs(),
+        instret: m.instret,
+        kernel: kernelView(),
+        powered,
+        palette: Array.from(m.dev.palette),
+      };
       reply(msg.id, true, data, undefined, [data.mem.buffer, data.stamps.buffer]);
       return;
     }
@@ -527,6 +536,15 @@ function handle(msg: ToWorker): void {
         reply(msg.id, false, undefined, String((e as Error).message ?? e));
       }
       break;
+    }
+    case 'poke': {
+      if (!m) return reply(msg.id, false, undefined, 'not ready');
+      const a = msg.addr & 0xffff;
+      if (a < MEM.ROM_END) return reply(msg.id, false, undefined, 'ROM is read-only');
+      m.store(a, msg.value & 0xffff);
+      forceVideo = true;
+      reply(msg.id, true);
+      return;
     }
     case 'readfile': {
       if (!m) return reply(msg.id, false, undefined, 'not ready');
