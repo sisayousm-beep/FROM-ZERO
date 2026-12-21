@@ -1686,3 +1686,285 @@ table.cycles td {
 .tokmark.low span:first-child {
   margin-top: 30px;
 }
+
+/* ── circuit lab ─────────────────────────────────────────────────── */
+.lab {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr) 320px;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.lab-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ink);
+  background: var(--paper);
+}
+.lab-bar .sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--rule);
+}
+.lab-palette {
+  overflow: auto;
+  padding: 8px 10px 20px;
+  border-right: 1px solid var(--rule);
+}
+.pal-group {
+  margin-bottom: 10px;
+}
+.pal-group .label {
+  margin: 6px 0 4px;
+}
+.pal-item {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+}
+.pal-item b {
+  min-width: 36px;
+  font-weight: 600;
+}
+.pal-item span {
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 11.5px;
+}
+.pal-item:hover {
+  border-color: var(--ink);
+  background: var(--paper-2);
+}
+.lab-canvas {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: #f7f5f0;
+}
+.lab-canvas.unstable {
+  box-shadow: inset 0 0 0 2px var(--signal);
+}
+.lab-canvas svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  user-select: none;
+}
+.lab-empty {
+  position: absolute;
+  inset: 40% 20% auto;
+  text-align: center;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.lab-side {
+  overflow: auto;
+  padding: 4px 12px 24px;
+  border-left: 1px solid var(--rule);
+}
+.lab-issues {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  line-height: 1.5;
+}
+.lw .lw-line {
+  fill: none;
+  stroke: #a9a59b;
+  stroke-width: 2;
+}
+.lw.on .lw-line {
+  stroke: var(--signal);
+  stroke-width: 3;
+}
+.lw .lw-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  cursor: pointer;
+}
+.lw.sel .lw-line {
+  stroke-dasharray: 6 4;
+  stroke: var(--blue);
+}
+.lw-ghost {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  pointer-events: none;
+}
+.lp [data-part] {
+  cursor: grab;
+}
+.lp-src,
+.lp-chip,
+.lp-gate,
+.lp-hex {
+  fill: var(--paper);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+.lp-src.on {
+  fill: var(--signal);
+}
+.lp-gate.on {
+  fill: var(--signal-soft);
+}
+.lp-gate-x {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+.lp-hex {
+  fill: var(--panel);
+}
+.lp-hexd {
+  font-family: var(--mono);
+  font-size: 44px;
+  font-weight: 600;
+  fill: var(--signal);
+  text-anchor: middle;
+}
+.lp-lamp {
+  fill: var(--paper);
+  stroke: var(--zero);
+  stroke-width: 2;
+}
+.lp-lamp.on {
+  fill: var(--signal);
+  stroke: var(--signal-ink);
+}
+.lp-val {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 600;
+  text-anchor: middle;
+  fill: var(--ink);
+  pointer-events: none;
+}
+.lp-src.on + .lp-val {
+  fill: #fff;
+}
+.lp-name {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: middle;
+  fill: var(--ink);
+  pointer-events: none;
+}
+.lp-pin {
+  font-family: var(--mono);
+  font-size: 10px;
+  fill: var(--ink-3);
+  pointer-events: none;
+}
+.lp-pin.r {
+  text-anchor: end;
+}
+.lp-label {
+  font-family: var(--mono);
+  font-size: 11px;
+  text-anchor: middle;
+  fill: var(--ink-2);
+  pointer-events: none;
+}
+.lp.sel .lp-src,
+.lp.sel .lp-chip,
+.lp.sel .lp-gate,
+.lp.sel .lp-hex,
+.lp.sel .lp-lamp {
+  stroke: var(--blue);
+  stroke-width: 2.5;
+}
+.lpin line {
+  stroke: #a9a59b;
+  stroke-width: 2;
+}
+.lpin circle {
+  fill: var(--paper);
+  stroke: var(--ink-2);
+  stroke-width: 1.4;
+}
+.lpin.on line {
+  stroke: var(--signal);
+}
+.lpin.on circle {
+  fill: var(--signal);
+  stroke: var(--signal-ink);
+}
+.lpin.open circle {
+  stroke: var(--signal-ink);
+  stroke-dasharray: 2 2;
+}
+.lpin .lpin-hit {
+  fill: transparent;
+  stroke: none;
+  cursor: crosshair;
+}
+.lpin:hover circle:not(.lpin-hit) {
+  stroke: var(--blue);
+  stroke-width: 2.5;
+}
+table.tt td.one {
+  color: var(--signal-ink);
+  font-weight: 600;
+}
+table.tt td.zero {
+  color: var(--zero);
+}
+table.tt .tt-out {
+  border-left: 2px solid var(--ink);
+}
+@media (max-width: 1100px) {
+  .lab {
+    grid-template-columns: 150px minmax(0, 1fr);
+    grid-template-rows: auto 70vh auto;
+    height: auto;
+  }
+  .lab-side {
+    grid-column: 1 / -1;
+    border-left: 0;
+    border-top: 1px solid var(--ink);
+  }
+}
+
+/* 부품 속 보기: 캔버스 아래 서랍 */
+.lab-peek {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--paper);
+  border-top: 1px solid var(--ink);
+  padding: 8px 14px 10px;
+  max-height: 60%;
+  overflow: auto;
+}
+.lab-peek-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.lab-peek-head .grow {
+  flex: 1;
+}
+.lab-peek .gategraph {
+  display: block;
+  margin: 0 auto;
+}
