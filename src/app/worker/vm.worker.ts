@@ -7,7 +7,8 @@
  *  - runs the Z16 paced to a target clock (8 MHz by default) with the fast
  *    executor, or cycle by cycle with the precise executor (gate-level ALU),
  *  - posts the video memory, registers and measured statistics ~60×/s,
- *  - writes changed disks back to IndexedDB.
+ *  - writes changed disks back to IndexedDB, at a moment when the CPU is
+ *    waiting (WAIT) so that no file-system update is half done.
  */
 import { buildSystem, type SystemImage } from '../../sys/build';
 import { DawnFS, T_DIR } from '../../sys/fs';
@@ -76,6 +77,10 @@ let persist = true;
 let needSave = false;
 let lastSave = 0;
 let saving = false;
+/** Blocks the save in progress is writing (they have left dirtyBlocks already). */
+let savingBlocks = 0;
+/** When the oldest unsaved change was made (0 = nothing unsaved). */
+let dirtySince = 0;
 let ksym: Map<string, number> = new Map();
 
 // statistics (measured, not estimated)
@@ -88,7 +93,7 @@ let statInstr0 = 0;
 let statIdle0 = 0;
 let statFrames = 0;
 const stats: VmStats = {
-  cycles: 0, instret: 0, cyclesPerSec: 0, instrPerSec: 0, framesPerSec: 0, load: 0, busy: 0,
+  window: 0, cycles: 0, instret: 0, cyclesPerSec: 0, execPerSec: 0, instrPerSec: 0, framesPerSec: 0, load: 0, busy: 0,
   diskReads: 0, diskWrites: 0, keyEvents: 0, kbdBuffered: 0, tones: 0, timerTicks: 0,
 };
 let frameSeq = 0;
@@ -193,9 +198,16 @@ async function loadDisk(): Promise<{ disk: Uint16Array; mode: 'fresh' | 'restore
 }
 
 async function saveDisk(): Promise<void> {
-  if (!m || !persist || saving) return;
+  if (!m || !persist) return;
+  if (saving) {
+    // the save running now started before the latest writes: save again when it ends
+    needSave = true;
+    return;
+  }
   saving = true;
   needSave = false;
+  savingBlocks = Math.max(1, m.dev.dirtyBlocks.size);
+  dirtySince = 0;
   m.dev.dirtyBlocks.clear();
   const copy = m.dev.disk.slice();
   try {
@@ -206,7 +218,27 @@ async function saveDisk(): Promise<void> {
   } finally {
     lastSave = performance.now();
     saving = false;
+    savingBlocks = 0;
   }
+}
+
+/** Disk blocks not in IndexedDB yet (for the screen). */
+const diskUnsaved = (): number => (m && persist ? m.dev.dirtyBlocks.size + savingBlocks + (needSave && !saving ? 1 : 0) : 0);
+
+/**
+ * Save the disk when there are unsaved changes and the machine is at a quiet
+ * point: the CPU waits for an interrupt (the kernel only does that between
+ * system calls, never in the middle of a file-system update) or is stopped.
+ * A machine that keeps computing is saved after 3 s anyway; the next save
+ * then completes anything that was half written.
+ */
+function maybeSave(now: number): void {
+  if (!m || !persist || saving) return;
+  const dirty = m.dev.dirtyBlocks.size > 0 || needSave;
+  if (!dirty) return;
+  if (!dirtySince) dirtySince = now;
+  const quiet = !powered || paused || m.state !== 'running';
+  if (now - lastSave > 250 && (quiet || now - dirtySince > 3000)) void saveDisk();
 }
 
 // ─────────────────────────── machine ───────────────────────────
@@ -307,12 +339,15 @@ function frame(now: number): void {
   // statistics window: one second of wall time
   if (now - statT0 >= 1000) {
     const dt = (now - statT0) / 1000;
+    stats.window++;
     stats.cyclesPerSec = (m.cycles - statCycles0) / dt;
     stats.instrPerSec = (m.instret - statInstr0) / dt;
     stats.framesPerSec = statFrames / dt;
     stats.load = busyMs / (now - statT0);
     const dc = m.cycles - statCycles0;
-    stats.busy = dc > 0 ? Math.max(0, 1 - (m.idleCycles - statIdle0) / dc) : 0;
+    const idle = m.idleCycles - statIdle0;
+    stats.busy = dc > 0 ? Math.max(0, 1 - idle / dc) : 0;
+    stats.execPerSec = Math.max(0, dc - idle) / dt;
     statIdle0 = m.idleCycles;
     statT0 = now;
     statCycles0 = m.cycles;
@@ -347,6 +382,7 @@ function frame(now: number): void {
     next: [m.mem[m.pc], m.mem[(m.pc + 1) & 0xffff]],
     stats: { ...stats },
     kernel: kernelView(),
+    diskUnsaved: diskUnsaved(),
   };
   const transfer: Transferable[] = [];
   if (m.vramDirty || forceVideo) {
@@ -390,7 +426,7 @@ function loop(): void {
     lastFrame = now;
     frame(now);
   }
-  if (m && (m.dev.dirtyBlocks.size || needSave) && now - lastSave > 1500 && !saving) void saveDisk();
+  maybeSave(now);
   // Busy machines get the next slice right away; idle ones are polled gently.
   schedule(alive() && (precise || hz === 0 || m!.state === 'running') ? 0 : 8);
 }

@@ -224,7 +224,7 @@ function ControlStrip({ rec, bench }: { rec: CycleRecord | null; bench: Bench })
     );
   return (
     <div className="cpu-strip">
-      <span className="num">클록 {rec.cycle.toLocaleString()}</span>
+      <span className="num">클록 {(rec.cycle + 1).toLocaleString()}</span>
       <span className={'stage-tag st-' + rec.stage}>{rec.stage}</span>
       <span className="small muted">{STAGE_NAMES[rec.stage]}</span>
       <b className="num cpu-rtl">{rec.rtl}</b>
@@ -525,7 +525,7 @@ function MicroList({ bench }: { bench: Bench }) {
     <div className="cpu-micro" ref={ref}>
       {done.map((c, i) => (
         <div key={'d' + i} className={'cpu-mrow done' + (i === done.length - 1 ? ' now' : '')}>
-          <span className="num muted">{c.cycle}</span>
+          <span className="num muted">{c.cycle + 1}</span>
           <span className={'stage-tag st-' + c.stage}>{c.stage}</span>
           <span className="num">{c.rtl}</span>
           {c.condition === false && <span className="small muted">(조건 거짓: 안 씀)</span>}

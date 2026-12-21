@@ -408,7 +408,7 @@ function CycleTable({ ins }: { ins: TraceInstr }) {
       <tbody>
         {ins.cycles.map((c, i) => (
           <tr key={i} className={c.stage === 'E' ? 'exec-row' : ''}>
-            <td className="num muted">{c.cycle}</td>
+            <td className="num muted">{c.cycle + 1}</td>
             <td>
               <span className={'stage-tag st-' + c.stage}>{c.stage}</span> <span className="small muted">{STAGE_KO[c.stage]}</span>
             </td>
@@ -579,7 +579,7 @@ function WriteBack({ ins, t }: { ins: TraceInstr; t: FlagshipTrace }) {
   return (
     <div>
       <div className="small" style={{ marginBottom: 6 }}>
-        클록 {c.cycle}: <b>{c.rtl}</b>
+        클록 {c.cycle + 1}: <b>{c.rtl}</b>
       </div>
       <table className="grid small num wb-table">
         <thead>

@@ -10,7 +10,10 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "vite build && vitest run --config vitest.e2e.config.ts",
+    "test:mutation": "node scripts/mutation.mjs",
+    "perf": "node scripts/perf.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

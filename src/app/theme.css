@@ -246,6 +246,9 @@ code.inline {
 .sec:first-child {
   margin-top: 0;
 }
+.sec h1 {
+  font-size: 18px;
+}
 .sec .sec-no {
   color: var(--signal-ink);
   font-weight: 600;
@@ -2534,6 +2537,12 @@ table.tt .tt-out {
   padding: 2px 4px;
   border-bottom: 1px solid var(--rule);
   word-break: break-all;
+}
+/* 첫 열(항목 이름)과 마지막 열(같음/다름)은 글자 단위로 끊지 않습니다 */
+.cpu-cmp td:first-child,
+.cpu-cmp td:last-child {
+  word-break: keep-all;
+  white-space: nowrap;
 }
 @media (max-width: 1280px) {
   .cpu-grid {
@@ -4933,4 +4942,21 @@ table.grid.jr-tt td {
 .jr-run-head .seg button {
   height: 22px;
   font-size: 12px;
+}
+
+/* 컴퓨터 화면의 글자를 비추는 숨은 글 (스크린 리더·복사·자동 테스트용) */
+/* Visually hidden, still read by screen readers and found by tests. */
+.sr-only,
+.vm-mirror {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+}
+.vm-mirror {
+  white-space: pre;
 }

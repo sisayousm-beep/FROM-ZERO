@@ -113,12 +113,29 @@ export default function Ide() {
   }, [file.id]);
 
   // compile (debounced while typing)
+  const builtFrom = useRef<{ file: IdeFile; text: string; opts: BuildOptions } | null>(null);
+  const compileNow = (): IdeBuild => {
+    builtFrom.current = { file, text, opts };
+    const b = ideCompile(file, text, opts);
+    setBuild(b);
+    return b;
+  };
   useEffect(() => {
     const delay = build === null ? 0 : 350;
-    const t = window.setTimeout(() => setBuild(ideCompile(file, text, opts)), delay);
+    const t = window.setTimeout(() => {
+      // Run may have compiled exactly this text already; a second build would look like a code change
+      const f = builtFrom.current;
+      if (f && f.file === file && f.text === text && f.opts === opts) return;
+      compileNow();
+    }, delay);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file, text, opts]);
+  /** The build of exactly the text in the editor: Run right after typing must not run the previous build. */
+  const currentBuild = (): IdeBuild | null => {
+    const f = builtFrom.current;
+    return build && f && f.file === file && f.text === text && f.opts === opts ? build : compileNow();
+  };
 
   const bump = useCallback(() => setVer((v) => v + 1), []);
 
@@ -173,14 +190,15 @@ export default function Ide() {
   const stale = loaded && bench.b !== build;
 
   const load = async (): Promise<boolean> => {
-    if (!build?.ok || !canDebug) return false;
+    const b = currentBuild();
+    if (!b?.ok || !canDebug) return false;
     if (file.target === 'rom' || file.target === 'kernel') {
       setBusy('시스템 전체를 소스에서 만드는 중…');
       await new Promise((r) => setTimeout(r, 30));
-      const { rom, disk } = systemFor(file, build);
-      bench.loadSystem(build, rom, disk);
+      const { rom, disk } = systemFor(file, b);
+      bench.loadSystem(b, rom, disk);
       setBusy(null);
-    } else bench.loadProgram(build);
+    } else bench.loadProgram(b);
     prevRegs.current = null;
     applyBreakpoints(bpLines);
     bump();
@@ -280,9 +298,10 @@ export default function Ide() {
   };
 
   const install = async () => {
-    if (!build?.ok || !build.asm) return;
+    const b = currentBuild();
+    if (!b?.ok || !b.asm) return;
     const name = file.name.replace(/^.*\//, '').replace(/\.sd$/, '').replace(/^dawn_/, '').slice(0, 12).toLowerCase();
-    const image = programImage(build.asm, 0x6000);
+    const image = programImage(b.asm, 0x6000);
     setBusy('가상 컴퓨터의 디스크에 쓰는 중…');
     try {
       await vm.install(
@@ -354,6 +373,7 @@ export default function Ide() {
 
   return (
     <div className="ide">
+      <h1 className="sr-only">IDE: SEED·ZASM 개발 환경과 디버거</h1>
       <div className="ide-bar">
         <select className="field" value={file.id} onChange={(e) => setFileId(e.target.value)} aria-label="파일" style={{ maxWidth: 260 }}>
           {groups.map((g) => (

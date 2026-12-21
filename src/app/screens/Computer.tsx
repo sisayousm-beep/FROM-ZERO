@@ -134,7 +134,7 @@ export default function Computer() {
     <div className="page-wide">
       <div className="sec" style={{ marginTop: 0 }}>
         <span className="sec-no">L7–8</span>
-        <h2>가상 컴퓨터</h2>
+        <h1>가상 컴퓨터</h1>
         <span className="sec-aside">
           Z16 CPU · 메모리 64K 워드 · 디스크 512K 워드 · DAWN 1.0 · 모든 것이 이 CPU 위에서 실행됩니다
         </span>
@@ -237,9 +237,13 @@ export default function Computer() {
               측정값 <span className="aside">이 브라우저에서 1초마다 실제로 잰 값</span>
             </h3>
             {f ? (
-              <div className="stat-grid">
-                <span>클록 (cycles/s)</span>
+              <div className="stat-grid" data-window={f.stats.window}>
+                <span title="1초 동안 흐른 가상 시간을 클록으로 센 값입니다. 최대 속도에서는 기다리는(WAIT) 동안 다음 타이머 틱으로 건너뛰므로 아주 커질 수 있습니다.">
+                  가상 시간 클록
+                </span>
                 <span>{fmtSI(f.stats.cyclesPerSec, 'Hz')}</span>
+                <span title="기다림(WAIT)을 빼고 CPU가 실제로 실행한 클록 수를 1초로 나눈 값입니다.">실행한 클록/초</span>
+                <span>{fmtSI(f.stats.execPerSec, 'Hz')}</span>
                 <span>명령/초 (IPS)</span>
                 <span>{fmtSI(f.stats.instrPerSec)}</span>
                 <span>실행한 명령 수</span>
@@ -344,7 +348,7 @@ export default function Computer() {
 
           {f && <ScreenMemory f={f} fbRow={fbRow} setFbRow={setFbRow} />}
 
-          <DiskPanel />
+          <DiskPanel unsaved={f?.diskUnsaved ?? 0} />
         </aside>
       </div>
     </div>
@@ -455,19 +459,25 @@ function BuildLog() {
   );
 }
 
-function DiskPanel() {
+/** unsaved: disk blocks the machine wrote that are not in IndexedDB yet. */
+function DiskPanel({ unsaved }: { unsaved: number }) {
   const st = useVmStarted();
   const [busy, setBusy] = useState(false);
   const r = st.ready;
   if (!r) return null;
+  const when = st.lastSaved ? new Date(st.lastSaved).toLocaleTimeString() : '';
   return (
     <div className="panel">
       <h3>
         디스크 <span className="aside">IndexedDB에 저장</span>
       </h3>
       <div className="small">{r.diskNote}</div>
-      <div className="small muted" style={{ marginTop: 4 }}>
-        {st.lastSaved ? `마지막 저장: ${new Date(st.lastSaved).toLocaleTimeString()}` : '아직 바뀐 내용 없음'}
+      <div className="small muted disk-save" data-unsaved={unsaved} style={{ marginTop: 4 }}>
+        {unsaved > 0
+          ? `바뀐 블록 ${unsaved}개를 저장하는 중… (CPU가 쉬는 순간에 저장합니다)`
+          : when
+            ? `모든 변경 저장됨 · 마지막 저장 ${when}`
+            : '아직 바뀐 내용 없음'}
         {st.saveError && <span className="err"> · 저장 실패: {st.saveError}</span>}
       </div>
       <div className="toolbar" style={{ marginTop: 8 }}>

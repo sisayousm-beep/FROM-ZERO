@@ -44,10 +44,19 @@ export interface KernelView {
 }
 
 export interface VmStats {
+  /** Number of the one-second statistics window the rates below come from. */
+  window: number;
   cycles: number;
   instret: number;
-  /** Measured over the last second of wall time. */
+  /**
+   * Rates below are measured over the last second of wall time.
+   * cyclesPerSec: how fast virtual time ran, idle (WAIT) cycles included. When
+   * the clock is not paced (최대), a waiting machine skips to its next timer
+   * tick, so this can be far above what the CPU executes.
+   */
   cyclesPerSec: number;
+  /** Cycles the Z16 actually executed (WAIT idle cycles excluded) per second of wall time. */
+  execPerSec: number;
   instrPerSec: number;
   framesPerSec: number;
   /** Fraction of wall time the worker spent executing the CPU. */
@@ -86,6 +95,8 @@ export interface Frame {
   stats: VmStats;
   kernel: KernelView;
   watch?: { addr: number; words: Uint16Array; stamps: Uint32Array };
+  /** Disk blocks written by the machine that are not in IndexedDB yet (a save in progress counts); 0 = all saved. */
+  diskUnsaved: number;
 }
 
 export interface ReadyInfo {

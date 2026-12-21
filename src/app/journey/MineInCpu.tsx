@@ -144,7 +144,7 @@ export function MineInCpu() {
             <tbody>
               {res.recs.map((r) => (
                 <tr key={r.cycle} className={r.aluName === 'ADD' && r.flagsWritten ? 'hl' : r.aluName === 'SUB' && r.flagsWritten ? 'hl' : ''}>
-                  <td className="r num">{r.cycle}</td>
+                  <td className="r num">{r.cycle + 1}</td>
                   <td>{r.stage}</td>
                   <td className="num">{r.rtl}</td>
                   <td className="num">{r.writes.map((w) => `${w.dst}=${hex4(w.val)}`).join(' ')}</td>

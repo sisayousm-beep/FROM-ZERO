@@ -1,0 +1,199 @@
+{
+  "when": "2026-12-21 15:03 UTC",
+  "machine": "Intel(R) Xeon(R) Processor @ 2.10GHz × 4 logical CPUs, 16 GiB RAM, Linux 6.18.44-fc-v3140",
+  "repeat": 5,
+  "columns": [
+    {
+      "name": "Node",
+      "env": "Node v22.23.5 (V8 12.4.254.21-node.57), plain script outside any test runner",
+      "rows": [
+        {
+          "id": "gate-alu",
+          "what": "Gate-level ALU: operations per second",
+          "value": 24635.479434852976,
+          "unit": "ops/s",
+          "min": 23975.936503376517,
+          "max": 25389.84697723304,
+          "note": "1,714 NAND gates; random operands; ADD SUB AND OR XOR SHL SHR"
+        },
+        {
+          "id": "nand-evals",
+          "what": "Gate-level ALU: NAND evaluations per second",
+          "value": 43653515.26027219,
+          "unit": "evals/s",
+          "min": 42484820.02541186,
+          "max": 44990237.572099954,
+          "note": "same runs; 1,772 gate evaluations per operation (event-driven: only gates whose inputs changed)"
+        },
+        {
+          "id": "precise",
+          "what": "Precise CPU (microcode + gate ALU): clock cycles per second",
+          "value": 42448.313916338346,
+          "unit": "cycles/s",
+          "min": 42381.31498619988,
+          "max": 42785.64647104529,
+          "note": "loop of ADD/XOR/SUB/JNZ, 100,000 cycles"
+        },
+        {
+          "id": "precise-ips",
+          "what": "Precise CPU: instructions per second",
+          "value": 7717.527953129475,
+          "unit": "instr/s",
+          "min": 7705.346877641001,
+          "max": 7778.858384900745,
+          "note": "same runs; 5.50 cycles per instruction in this loop"
+        },
+        {
+          "id": "fast",
+          "what": "Fast CPU: clock cycles per second",
+          "value": 292179305.6670294,
+          "unit": "cycles/s",
+          "min": 273683264.12788093,
+          "max": 292385256.4051762,
+          "note": "same loop, 60,000 × 50 = 3,000,000 iterations (66 million cycles)"
+        },
+        {
+          "id": "fast-ips",
+          "what": "Fast CPU: instructions per second",
+          "value": 53123450.156936,
+          "unit": "instr/s",
+          "min": 49760537.30942132,
+          "max": 53160895.70342243,
+          "note": "same runs; 5.50 cycles per instruction"
+        },
+        {
+          "id": "fib20",
+          "what": "Compiled SEED fib(20) on the fast CPU (no OS)",
+          "value": 6.645850000000792,
+          "unit": "ms",
+          "min": 6.607434999998077,
+          "max": 7.109328999998979,
+          "note": "2,211,059 cycles, 328,376 instructions (0.28 s at the nominal 8 MHz); R0 = 6765 checked"
+        },
+        {
+          "id": "build",
+          "what": "Build the whole system from source (boot ROM, kernel, all programs)",
+          "value": 222.29202299999815,
+          "unit": "ms",
+          "min": 198.4257350000007,
+          "max": 234.22965399999885,
+          "note": "assemble + compile; 9 programs; 20 source files, 6,308 lines (5,727 SEED, 581 assembly)"
+        },
+        {
+          "id": "boot",
+          "what": "Boot to the shell prompt (fast CPU)",
+          "value": 32.68465499999729,
+          "unit": "ms",
+          "min": 28.24686699999802,
+          "max": 39.62758799999938,
+          "note": "7,600,075 cycles: boot ROM self-tests and RAM test, kernel load from disk, shell start (0.95 s at 8 MHz)"
+        },
+        {
+          "id": "fact300",
+          "what": "DAWN: `fact 300` from Enter to the next prompt (fast CPU)",
+          "value": 167.45206300000063,
+          "unit": "ms",
+          "min": 165.76962400000048,
+          "max": 174.49921600000016,
+          "note": "300! (615 digits) as base-100 digits: MUL and software division; 46,857,137 busy cycles, 7,427,772 instructions (5.86 s at 8 MHz)"
+        }
+      ]
+    },
+    {
+      "name": "Chromium",
+      "env": "Chromium 158.0.8127.88 headless (Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.88 Safari/537.36), main thread of a blank page",
+      "rows": [
+        {
+          "id": "gate-alu",
+          "what": "Gate-level ALU: operations per second",
+          "value": 21175.224986749825,
+          "unit": "ops/s",
+          "min": 19930.244145495406,
+          "max": 21715.526601525577,
+          "note": "1,714 NAND gates; random operands; ADD SUB AND OR XOR SHL SHR"
+        },
+        {
+          "id": "nand-evals",
+          "what": "Gate-level ALU: NAND evaluations per second",
+          "value": 37522022.23395849,
+          "unit": "evals/s",
+          "min": 35315944.195324585,
+          "max": 38479424.53855479,
+          "note": "same runs; 1,772 gate evaluations per operation (event-driven: only gates whose inputs changed)"
+        },
+        {
+          "id": "precise",
+          "what": "Precise CPU (microcode + gate ALU): clock cycles per second",
+          "value": 33887.96638313842,
+          "unit": "cycles/s",
+          "min": 32454.88770608903,
+          "max": 34925.95697121874,
+          "note": "loop of ADD/XOR/SUB/JNZ, 100,000 cycles"
+        },
+        {
+          "id": "precise-ips",
+          "what": "Precise CPU: instructions per second",
+          "value": 6161.171168118395,
+          "unit": "instr/s",
+          "min": 5900.623133844047,
+          "max": 6349.888236937279,
+          "note": "same runs; 5.50 cycles per instruction in this loop"
+        },
+        {
+          "id": "fast",
+          "what": "Fast CPU: clock cycles per second",
+          "value": 269721765.42684823,
+          "unit": "cycles/s",
+          "min": 210327966.8579961,
+          "max": 274204054.8401029,
+          "note": "same loop, 60,000 × 50 = 3,000,000 iterations (66 million cycles)"
+        },
+        {
+          "id": "fast-ips",
+          "what": "Fast CPU: instructions per second",
+          "value": 49040265.63134804,
+          "unit": "instr/s",
+          "min": 38241405.35375119,
+          "max": 49855226.42294276,
+          "note": "same runs; 5.50 cycles per instruction"
+        },
+        {
+          "id": "fib20",
+          "what": "Compiled SEED fib(20) on the fast CPU (no OS)",
+          "value": 7,
+          "unit": "ms",
+          "min": 6.599999999860302,
+          "max": 8,
+          "note": "2,211,059 cycles, 328,376 instructions (0.28 s at the nominal 8 MHz); R0 = 6765 checked"
+        },
+        {
+          "id": "build",
+          "what": "Build the whole system from source (boot ROM, kernel, all programs)",
+          "value": 164.70000000018626,
+          "unit": "ms",
+          "min": 153.5,
+          "max": 239.89999999990687,
+          "note": "assemble + compile; 9 programs; 20 source files, 6,308 lines (5,727 SEED, 581 assembly)"
+        },
+        {
+          "id": "boot",
+          "what": "Boot to the shell prompt (fast CPU)",
+          "value": 27.600000000093132,
+          "unit": "ms",
+          "min": 24.300000000046566,
+          "max": 31.699999999953434,
+          "note": "7,600,075 cycles: boot ROM self-tests and RAM test, kernel load from disk, shell start (0.95 s at 8 MHz)"
+        },
+        {
+          "id": "fact300",
+          "what": "DAWN: `fact 300` from Enter to the next prompt (fast CPU)",
+          "value": 155,
+          "unit": "ms",
+          "min": 149.39999999990687,
+          "max": 180.29999999981374,
+          "note": "300! (615 digits) as base-100 digits: MUL and software division; 46,857,137 busy cycles, 7,427,772 instructions (5.86 s at 8 MHz)"
+        }
+      ]
+    }
+  ]
+}

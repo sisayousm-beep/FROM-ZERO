@@ -83,7 +83,7 @@ export function CyclesPanel({ cycles }: { cycles: CycleRecord[] }) {
           <tbody>
             {cycles.map((c, i) => (
               <tr key={i} title={c.signals.join('  ')}>
-                <td className="muted">{c.cycle}</td>
+                <td className="muted">{c.cycle + 1}</td>
                 <td>
                   <span className={'stage-tag st-' + c.stage}>{c.stage}</span>
                 </td>

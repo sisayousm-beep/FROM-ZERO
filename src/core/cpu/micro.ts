@@ -20,6 +20,7 @@ import { execSeqCached, FAULT_PREFIX, FETCH, TRAP, type Dst, type MicroOp, type 
 import { hex } from './fast';
 
 export interface CycleRecord {
+  /** Clocks completed before this one (0 for the first clock after reset); screens show cycle + 1, "the n-th clock". */
   cycle: number;
   stage: Stage;
   rtl: string;

@@ -182,6 +182,7 @@ export default function CircuitLab() {
 
   return (
     <div className="lab">
+      <h1 className="sr-only">회로 실험실 (Circuit Lab): NAND 게이트로 회로를 만들고 시험합니다</h1>
       <div className="lab-bar">
         <select
           className="field"
