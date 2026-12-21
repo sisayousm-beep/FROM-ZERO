@@ -69,7 +69,9 @@ router. There is no server: everything runs in the browser.
   possible) with the fast executor, or switches to the precise executor
   without copying state. About 60 times a second it posts the video memory,
   the registers and measured statistics. It writes changed disks back to
-  IndexedDB. The page side (`src/app/lib/vm.ts`) keeps one machine per page,
+  IndexedDB when the CPU waits, so no file-system update is saved half done.
+  Only one tab keeps the stored disk (a Web Lock); a second tab runs a copy
+  in memory. The page side (`src/app/lib/vm.ts`) keeps one machine per page,
   so it keeps running while the user visits other screens.
 - **The monitor** (`src/app/lib/screen.ts`) only turns memory words into
   pixels: text memory at `F000` (80 × 25 cells) and picture memory at `E000`

@@ -130,7 +130,8 @@ kernel keeps the allocation table in memory. The same format is implemented
 on the host side in `src/sys/fs.ts`, which builds the disk image;
 `tests/os.test.ts` checks that the kernel and the host each read what the
 other wrote. In the browser the disk is stored in IndexedDB, so files survive
-a page reload.
+a page reload. Only one tab at a time keeps the stored disk; a second tab
+that opens the Computer runs a copy in memory and says so.
 
 ## The shell (generated list of built-in commands)
 

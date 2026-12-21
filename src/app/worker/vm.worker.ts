@@ -156,7 +156,42 @@ function copyTree(from: DawnFS, to: DawnFS, path: string, onlyMissing: boolean, 
   }
 }
 
-async function loadDisk(): Promise<{ disk: Uint16Array; mode: 'fresh' | 'restored' | 'migrated' | 'memory'; note: string }> {
+type LoadedDisk = { disk: Uint16Array; mode: 'fresh' | 'restored' | 'migrated' | 'memory'; note: string };
+
+/**
+ * Every save writes the whole disk under one key, so two tabs saving in turn
+ * would each erase what the other had changed. The tab whose worker holds this
+ * lock keeps the stored disk until it closes; another tab gets a copy that
+ * lives in memory only. The wait covers a reload, where the old page's worker
+ * may not have ended yet when the new one asks.
+ */
+const DISK_LOCK = 'from-zero-disk';
+function takeDiskLock(waitMs: number): Promise<boolean> {
+  const locks = (self.navigator as WorkerNavigator & { locks?: LockManager }).locks;
+  if (!locks) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), waitMs);
+    locks
+      .request(DISK_LOCK, { signal: ac.signal }, () => {
+        clearTimeout(timer);
+        resolve(true);
+        return new Promise<never>(() => {}); // held until this worker ends
+      })
+      .catch(() => resolve(false));
+  });
+}
+
+async function loadDisk(): Promise<LoadedDisk> {
+  const owner = await takeDiskLock(2500);
+  const d = await readStoredDisk();
+  if (owner || d.mode === 'memory') return d;
+  persist = false;
+  needSave = false;
+  return { disk: d.disk, mode: 'memory', note: `${d.note}; another tab is running this computer, so changes made here are not saved` };
+}
+
+async function readStoredDisk(): Promise<LoadedDisk> {
   const fresh = sys!.disk.slice();
   let stored: StoredDisk | undefined;
   try {

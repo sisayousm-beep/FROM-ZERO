@@ -46,6 +46,10 @@ User programs can write to the screen memory directly.
 - The disk lives in this browser's IndexedDB. It cannot be exported or
   imported, and it can be lost if the browser's storage is cleared. The
   Computer screen can reset it to the state it had when it was built.
+- Only one tab keeps the stored disk. A second tab that opens the Computer
+  runs a copy of it in memory: what is changed there is lost when that tab
+  closes. (Each save writes the whole disk, so two saving tabs would erase
+  each other's changes.)
 
 ## SEED
 

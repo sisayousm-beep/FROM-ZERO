@@ -92,6 +92,40 @@ describe('the app in a browser', () => {
     expect(problems).toEqual([]);
   });
 
+  it('two tabs: the first keeps the saved disk, the second runs a copy in memory and says so', async () => {
+    const prompt = /\/home>\s*$/;
+    const run = async (page: Any, cmd: string, until: RegExp) => {
+      await page.locator('.vm-screen').click();
+      await page.keyboard.type(cmd);
+      await page.keyboard.press('Enter');
+      await expect.poll(() => mirror(page), { timeout: 30_000, interval: 300 }).toMatch(until);
+    };
+    const saveState = (page: Any) => page.locator('.disk-save').getAttribute('data-unsaved');
+
+    const a = await open('/computer');
+    await expect.poll(() => mirror(a), { timeout: 90_000, interval: 500 }).toMatch(prompt);
+    const b = await a.context().newPage();
+    b.on('pageerror', (e: Error) => problems.push(`second tab: page error: ${e.message}`));
+    await b.goto(BASE + '#/computer');
+    await expect.poll(() => mirror(b), { timeout: 90_000, interval: 500 }).toMatch(prompt);
+    expect(await saveState(b)).toBe('memory');
+    expect(await b.locator('.disk-save').textContent()).toContain('저장되지 않습니다');
+    expect(await saveState(a)).not.toBe('memory');
+
+    await run(b, 'echo written in b > b.txt', /> b\.txt\n\/home>\s*$/);
+    await run(a, 'echo written in a > a.txt', /> a\.txt\n\/home>\s*$/);
+    await expect.poll(() => saveState(a), { timeout: 20_000, interval: 200 }).toBe('0');
+
+    // Close the first tab; the second, reloaded, now owns the disk and finds only what the first saved.
+    await a.close();
+    await b.reload();
+    await expect.poll(() => mirror(b), { timeout: 90_000, interval: 500 }).toMatch(prompt);
+    expect(await saveState(b)).not.toBe('memory');
+    await run(b, 'cat a.txt', /written in a\n\/home>\s*$/);
+    await run(b, 'cat b.txt', /b\.txt: no such file or directory\n\/home>\s*$/);
+    expect(problems).toEqual([]);
+  });
+
   it('the IDE compiles a SEED program and runs it on the CPU', async () => {
     const page = await open('/ide?file=ex:fib.sd');
     await page.getByRole('button', { name: '▶ 실행' }).click();

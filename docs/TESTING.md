@@ -112,6 +112,10 @@ Chromium:
 - every screen opens with its title and without errors in the console;
 - the Computer boots DAWN; a command typed on the virtual computer's keyboard
   (`fib 10`) runs and prints `F(10) = 55`; `ls /bin` lists the programs;
+- with the Computer open in two tabs, only the first keeps the stored disk:
+  the second says that its changes are not saved, a file made there is gone
+  after the first tab closes and the second reloads, and a file made in the
+  first is there;
 - the IDE compiles and runs an example and shows its output;
 - the Circuit Lab builds a truth table from a placed circuit, toggling inputs
   lights the output, and an oscillating ring is reported;
@@ -138,7 +142,7 @@ text-screen memory, and checks that every full adder in the trace of
 `100 + 55` shows the bits of this addition. When all twelve pass it writes
 what each step observed to [results/demo.md](results/demo.md).
 
-The last run of all three files passed 20 tests (7 + 1 + 12).
+The last run of all three files passed 21 tests (8 + 1 + 12).
 
 ## What is not tested
 
@@ -152,5 +156,7 @@ The last run of all three files passed 20 tests (7 + 1 + 12).
   correctly), not for whether they are fun to play.
 - The appearance was reviewed by looking at screenshots during development,
   not by automated visual comparison.
-- Keeping the virtual disk in IndexedDB across a page reload is not covered by
-  an automated test (the in-machine reboot is).
+- Keeping the virtual disk in IndexedDB is tested across a reload of the page
+  (step 9 of `e2e/demo.e2e.ts`) and with two tabs (`e2e/app.e2e.ts`).
+  Clearing the browser's storage and running out of storage quota were not
+  tested.

@@ -466,20 +466,27 @@ function DiskPanel({ unsaved }: { unsaved: number }) {
   const r = st.ready;
   if (!r) return null;
   const when = st.lastSaved ? new Date(st.lastSaved).toLocaleTimeString() : '';
+  const inMemory = r.disk === 'memory';
   return (
     <div className="panel">
       <h3>
-        디스크 <span className="aside">IndexedDB에 저장</span>
+        디스크 <span className="aside">{inMemory ? '메모리에만' : 'IndexedDB에 저장'}</span>
       </h3>
       <div className="small">{r.diskNote}</div>
-      <div className="small muted disk-save" data-unsaved={unsaved} style={{ marginTop: 4 }}>
-        {unsaved > 0
-          ? `바뀐 블록 ${unsaved}개를 저장하는 중… (CPU가 쉬는 순간에 저장합니다)`
-          : when
-            ? `모든 변경 저장됨 · 마지막 저장 ${when}`
-            : '아직 바뀐 내용 없음'}
-        {st.saveError && <span className="err"> · 저장 실패: {st.saveError}</span>}
-      </div>
+      {inMemory ? (
+        <div className="note warn disk-save" data-unsaved="memory" style={{ marginTop: 6 }}>
+          이 탭에서 바꾼 파일은 저장되지 않습니다. 다른 탭이 이 컴퓨터를 실행하고 있거나 브라우저 저장소를 쓸 수 없기 때문입니다.
+        </div>
+      ) : (
+        <div className="small muted disk-save" data-unsaved={unsaved} style={{ marginTop: 4 }}>
+          {unsaved > 0
+            ? `바뀐 블록 ${unsaved}개를 저장하는 중… (CPU가 쉬는 순간에 저장합니다)`
+            : when
+              ? `모든 변경 저장됨 · 마지막 저장 ${when}`
+              : '아직 바뀐 내용 없음'}
+          {st.saveError && <span className="err"> · 저장 실패: {st.saveError}</span>}
+        </div>
+      )}
       <div className="toolbar" style={{ marginTop: 8 }}>
         <button
           className="btn small ghost"
