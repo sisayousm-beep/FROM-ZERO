@@ -19,6 +19,13 @@ import type { Checked, FnInfo } from './sema';
 import { s16 } from './sema';
 import { isUnsigned, sizeOf, typeStr, type Symbol, type Type } from './types';
 
+/**
+ * Fault hook for the fault-injection suite: while set, the code generator
+ * compiles operator `from` as if it were `to` (e.g. '-' as '+', '<' as '<=').
+ */
+export const CGFAULT: { op: { from: string; to: string } | null } = { op: null };
+const faultOp = (op: string): string => (CGFAULT.op && CGFAULT.op.from === op ? CGFAULT.op.to : op);
+
 export interface CodegenOptions {
   /** Use compile-time values (constant folding). Off in the trace build. */
   fold?: boolean;
@@ -460,7 +467,8 @@ export class FnGen {
         this.pop();
       }
       this.pop();
-      const op = sense ? e.op : NEG_OP[e.op];
+      const eop = faultOp(e.op);
+      const op = sense ? eop : NEG_OP[eop];
       this.ins(JCC[op][unsigned ? 1 : 0], target);
       return;
     }
@@ -707,6 +715,7 @@ export class FnGen {
   }
 
   private genBinary(e: Extract<Expr, { k: 'binary' }>): void {
+    if (CGFAULT.op && CGFAULT.op.from === e.op) e = { ...e, op: faultOp(e.op) as typeof e.op };
     if (JCC[e.op]) return this.boolValue(e);
     const lt = e.l.ty!;
     const rt = e.r.ty!;
@@ -742,6 +751,7 @@ export class FnGen {
 
   /** top = top <op> rhs, for integer (or bool bitwise) operations of type t. */
   applyOp(op: string, rhs: Expr, t: Type): void {
+    op = faultOp(op);
     const r = this.top();
     const k = this.constOf(rhs);
     const unsigned = isUnsigned(t);

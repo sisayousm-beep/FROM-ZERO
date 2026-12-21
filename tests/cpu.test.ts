@@ -10,7 +10,10 @@ function both(src: string, check?: (m: Machine) => void, opts: { maxCycles?: num
   const a = load(src).m;
   const b = clone(a);
   runFast(a, opts.maxCycles);
-  runMicro(b, opts.maxCycles);
+  // 이 테스트들의 프로그램은 모두 끝난다. 정밀 CPU는 같은 클록 수로 끝나야 하므로 고속 CPU의
+  // 클록 수가 예산이다 — 고장 난 기계에서 게이트 수준으로 수백만 클록을 돌지 않고 곧바로 실패한다.
+  if (a.state === 'running') throw new Error(`the fast CPU did not finish (${a.cycles} cycles)`);
+  runMicro(b, a.cycles + 64);
   const d = diffMachines(a, b);
   if (d.length) throw new Error('fast vs precise mismatch:\n' + d.join('\n'));
   check?.(a);
@@ -236,7 +239,8 @@ describe('devices through IN/OUT', () => {
     m.dev.typeKey(66);
     const b = clone(m);
     runFast(m);
-    runMicro(b);
+    expect(m.state).toBe('halted');
+    runMicro(b, m.cycles + 64);
     expect(diffMachines(m, b)).toEqual([]);
     expect(String.fromCharCode(...m.dev.serialOut)).toBe('OK');
     expect(m.r[1]).toBe(0x5a16);
@@ -281,7 +285,8 @@ describe('devices through IN/OUT', () => {
       HALT`, { pc: 0x1000 });
     const b = clone(m);
     runFast(m);
-    runMicro(b);
+    expect(m.state).toBe('halted');
+    runMicro(b, m.cycles + 64);
     expect(diffMachines(m, b)).toEqual([]);
     expect(m.state).toBe('halted');
     expect(m.pc).toBe(1); // executed the ROM's HALT after the reset

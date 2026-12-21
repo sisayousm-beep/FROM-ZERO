@@ -20,6 +20,12 @@ export interface AluResult {
   v: number;
 }
 
+/**
+ * Fault hook for the fault-injection suite: every GateALU built while
+ * carryBit ≥ 0 has the carry out of that full adder stuck at carryValue.
+ */
+export const GATEFAULT = { carryBit: -1, carryValue: 0 as 0 | 1 };
+
 /** Fault hook for the fault-injection suite: a function that corrupts results. */
 export const aluFault: { fn: ((op: number, a: number, b: number, res: AluResult) => AluResult) | null } = { fn: null };
 
@@ -133,6 +139,13 @@ export class GateALU {
       sum: fa.outputs.sum[0],
       cout: fa.outputs.carry[0],
     }));
+    if (GATEFAULT.carryBit >= 0 && GATEFAULT.carryBit < this.faNets.length) this.stickCarry(GATEFAULT.carryBit, GATEFAULT.carryValue);
+  }
+
+  /** Fault injection: hold the carry out of full adder `bit` at a value (−1 heals it). */
+  stickCarry(bit: number, value: -1 | 0 | 1): void {
+    this.sim.setStuck(this.faNets[bit].cout, value);
+    if (value < 0) this.sim.settle(100000);
   }
 
   get gateCount(): number {

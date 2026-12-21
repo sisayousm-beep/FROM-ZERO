@@ -21,6 +21,12 @@ export interface SettleResult {
   steps: number;
 }
 
+/**
+ * Fault-injection defaults applied to every Sim created while they are set
+ * (the mutation tests switch them on for a whole test run). Off by default.
+ */
+export const SIMFAULT = { invertAll: false, invertGate: -1 };
+
 export class Sim {
   readonly c: Compiled;
   /** Current value of every net (0/1). */
@@ -54,6 +60,8 @@ export class Sim {
     this.mark = new Uint8Array(Math.max(1, c.gateCount));
     this.chgNet = new Int32Array(Math.max(1, c.gateCount));
     this.chgVal = new Uint8Array(Math.max(1, c.gateCount));
+    this.invertAll = SIMFAULT.invertAll;
+    this.invertGate = SIMFAULT.invertGate;
     this.reset();
   }
 

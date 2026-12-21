@@ -41,8 +41,8 @@ export class DawnVM {
   readonly cpu: FastCPU;
   private mark = 0;
 
-  constructor(disk?: Uint16Array) {
-    const sys = system();
+  /** `sys` defaults to the cached image; the fault-injection tests pass a fresh build. */
+  constructor(disk?: Uint16Array, sys: SystemImage = system()) {
     this.m = new Machine(2048, disk ?? sys.disk.slice());
     this.m.loadROM(sys.rom);
     this.m.reset();

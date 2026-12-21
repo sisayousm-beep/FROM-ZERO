@@ -8,6 +8,8 @@ export default defineConfig({
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
   test: {
     include: ['tests/**/*.test.ts'],
+    // FZ_FAULT=<id> switches one injected fault on for the whole run (scripts/mutation.mjs)
+    setupFiles: ['tests/setup-faults.ts'],
     testTimeout: 120000,
     hookTimeout: 120000,
   },

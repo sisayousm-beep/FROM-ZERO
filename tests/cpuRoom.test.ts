@@ -22,7 +22,7 @@ describe('CPU observatory programs', () => {
         const m = loadMachine(b);
         const bench = new Bench();
         bench.loadProgram(b);
-        while (bench.m.state === 'running') bench.stepInstruction();
+        for (let i = 0; i < 100_000 && bench.m.state === 'running'; i++) bench.stepInstruction();
         const dst = b.asm!.symbols.get('dst')!;
         expect(Array.from(bench.m.mem.slice(dst, dst + 5))).toEqual([3, 1, 4, 1, 5]);
         expect(m.mem[dst]).toBe(0);
@@ -58,7 +58,7 @@ describe('CPU observatory programs', () => {
     const bench = new Bench();
     bench.loadProgram(buildProgram(prog('call')));
     let found = 0;
-    while (bench.m.state === 'running') {
+    for (let i = 0; i < 2000 && bench.m.state === 'running'; i++) {
       bench.stepInstruction();
       const steps = bench.cycles.filter((c) => /step \d+\/16/.test(c.rtl)).length;
       if (steps) found = steps;

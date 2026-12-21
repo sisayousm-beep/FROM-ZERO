@@ -494,10 +494,10 @@ fn main() -> int { let s = 0; for i in 0..9 { s += fib(i) * (i - 3) / 2; } print
     const m1 = loadBuild(b);
     const m2 = loadBuild(b);
     new FastCPU(m1).run(10_000_000);
+    expect(m1.state).toBe('halted');
     const u = new MicroCPU(m2, gateAlu());
     u.recording = false;
-    while (m2.state === 'running') u.step();
-    expect(m1.state).toBe('halted');
+    while (m2.state === 'running' && m2.cycles <= m1.cycles) u.step(); // 같은 클록 수에서 멈춰야 한다
     expect(diffMachines(m1, m2)).toEqual([]);
     expect(String.fromCharCode(...m1.dev.serialOut)).toBe(String(s16(m1.r[0])));
   }, 60_000);

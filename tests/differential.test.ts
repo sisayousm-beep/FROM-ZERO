@@ -134,7 +134,7 @@ describe('fast ⇔ precise differential testing', () => {
     const mixed = load(src).m;
     let mode: 'fast' | 'micro' = 'micro';
     let t = 0;
-    while (mixed.state === 'running' || mixed.state === 'waiting') {
+    while ((mixed.state === 'running' || mixed.state === 'waiting') && t < ref.cycles + 5000) {
       t += mode === 'micro' ? 997 : 2003;
       runTo(mixed, mode, t);
       mode = mode === 'micro' ? 'fast' : 'micro';

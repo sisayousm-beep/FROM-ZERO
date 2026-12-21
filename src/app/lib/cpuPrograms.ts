@@ -180,9 +180,15 @@ export interface ModeCompare {
   all: boolean;
 }
 
+/** Precise-mode budget when the fast run did not halt (about 3 s at gate level). */
+const PRECISE_FALLBACK = 200_000;
+
 export function compareModes(b: IdeBuild): ModeCompare {
   const fast = runToEnd(b, 'fast');
-  const precise = runToEnd(b, 'precise');
+  // 정밀 CPU는 같은 프로그램을 정확히 같은 클록 수로 끝내야 한다(차등 테스트가 확인한다).
+  // 그래서 고속 CPU가 멈춘 클록 수(+여유)까지만 돌린다: 정상이면 결과가 같고, 어긋나면
+  // 수백만 클록을 게이트 수준으로 돌며 화면을 멈추지 않고 곧바로 차이로 드러난다.
+  const precise = runToEnd(b, 'precise', fast.state === 'halted' ? fast.cycles + 64 : PRECISE_FALLBACK);
   const same = {
     regs: fast.regs.every((v, i) => v === precise.regs[i]),
     pc: fast.pc === precise.pc,
