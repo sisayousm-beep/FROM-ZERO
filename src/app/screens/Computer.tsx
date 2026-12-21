@@ -223,6 +223,7 @@ export default function Computer() {
               <span>{f ? (f.regs.flags & 32 ? '사용자 (user)' : '커널 (kernel)') : '—'}</span>
               <span>다음 명령</span>
               <span className="addr">{next && f?.powered ? `${hex4(f.regs.pc)}  ${next.text}` : '—'}</span>
+              <UserMemoryRows mem={f?.kernel.userMem ?? null} />
               {f?.haltReason && f.state !== 'running' && f.state !== 'waiting' && (
                 <>
                   <span>정지 이유</span>
@@ -456,6 +457,35 @@ function BuildLog() {
         </table>
       )}
     </details>
+  );
+}
+
+const USER_WORDS = MEM.USER_STACK_TOP - MEM.USER_START;
+
+/** The running program's memory, as two rows of a stat grid. */
+function UserMemoryRows({ mem }: { mem: Frame['kernel']['userMem'] }) {
+  const how =
+    '실행 파일 머리말(6000번지)의 크기와 전역 변수 크기, 커널 변수 user_brk(힙의 끝), 사용자 스택 포인터로 센 값입니다. ' +
+    `사용자 영역은 6000–DFFF, ${fmtInt(USER_WORDS)}워드입니다.`;
+  if (!mem)
+    return (
+      <>
+        <span>프로그램 메모리</span>
+        <span>—</span>
+      </>
+    );
+  const used = mem.image + mem.bss + mem.heap + mem.stack;
+  return (
+    <>
+      <span title={how}>프로그램 메모리</span>
+      <span title={how}>
+        {fmtInt(used)} / {fmtInt(USER_WORDS)}워드 ({((used / USER_WORDS) * 100).toFixed(1)}%)
+      </span>
+      <span title={how}>코드·전역·힙·스택</span>
+      <span title={how}>
+        {fmtInt(mem.image)} · {fmtInt(mem.bss)} · {fmtInt(mem.heap)} · {fmtInt(mem.stack)}
+      </span>
+    </>
   );
 }
 

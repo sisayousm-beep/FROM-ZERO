@@ -41,6 +41,11 @@ export interface KernelView {
   faults: number;
   depth: number;
   ticks: number;
+  /**
+   * Memory of the user program in words, read from its executable header at
+   * 6000, the kernel's user_brk and the user stack pointer (null when none runs).
+   */
+  userMem: { image: number; bss: number; heap: number; stack: number } | null;
 }
 
 export interface VmStats {

@@ -109,6 +109,8 @@ const readStats = (page: Any): Promise<Record<string, string>> =>
   });
 
 const int = (s: string | undefined): number => Number((s ?? '').replace(/[^0-9]/g, ''));
+/** A count with thousands separators, as the screens write it. */
+const n = (x: number): string => x.toLocaleString('en-US');
 
 /** serpent draws the snake's head as ^ > v < inside its field (rows 3–22, columns 11–68 of the text screen). */
 function snakeHead(screen: string): { row: number; col: number; ch: string } | null {
@@ -657,6 +659,11 @@ describe('§20 시연 12단계', () => {
     expect(pc, 'step 10 started the game').toBeTruthy();
     const s1 = await readStats(pc);
     expect(s1['실행 중인 프로그램']).toBe('/bin/serpent');
+    // the program's memory: its executable header (image and global sizes), the kernel's user_brk and the user stack pointer
+    const [img, bss, heap, stack] = (s1['코드·전역·힙·스택'] ?? '').split('·').map((x) => int(x));
+    expect(img).toBeGreaterThan(0);
+    expect(bss, 'serpent.sd declares grid, body_x and body_y: 3 × 1,160 words').toBeGreaterThanOrEqual(3 * 1160);
+    expect(stack, 'main and the functions it called have frames on the user stack').toBeGreaterThan(0);
 
     // the text screen row the head is on, as memory words (0xF000 + row × 80)
     const head = snakeHead(await mirror(pc));
@@ -704,6 +711,7 @@ describe('§20 시연 12단계', () => {
       `- Z16 사용률 (WAIT 제외) ${s2['Z16 사용률 (WAIT 제외)']}: 게임은 대부분의 시간을 다음 타이머 틱을 기다리며(WAIT) 보냄. 실행한 클록/초 ${s2['실행한 클록/초']}, 명령/초 ${s2['명령/초 (IPS)']}`,
       `- 메모리 창을 뱀 머리가 있는 줄의 글자 화면 메모리 ${rowAddr}에 맞춤: 머리 '>'는 워드 ${headWord} (배경색·글자색·문자 코드 0x3E), 방금 쓰인 워드 ${newWords.join(', ')}`,
       '- "프로그램 6000": 0x6000의 첫 워드 5A50 = 실행 파일 머리말의 마법 수 (커널이 /bin/serpent를 여기에 적재함)',
+      `- 프로그램 메모리 ${s1['프로그램 메모리']}: 코드·데이터 ${n(img)}, 전역 변수 ${n(bss)} (배열 grid·body_x·body_y 3 × 1,160워드 포함), 힙 ${n(heap)}, 스택 ${n(stack)}워드`,
       `- 레지스터 패널: ${regs.replace(/^[^]*?바뀐 값은 색으로 표시/, '').replace(/\s+/g, ' ').trim().slice(0, 220)}`,
       `- 키보드 패널: ${keys.split('\n').slice(-1)[0]}`,
       `- Esc → 게임이 끝나고 \`${end}\`, 셸 프롬프트로 돌아옴`,

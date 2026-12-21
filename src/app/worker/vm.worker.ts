@@ -126,7 +126,23 @@ function kernelView(): KernelView {
   };
   // The kernel is only in memory once the boot ROM has loaded it.
   const loaded = !!m && m.pc >= MEM.ROM_END;
+  let userMem: KernelView['userMem'] = null;
+  if (m && loaded && rd('user_running') !== 0 && m.mem[MEM.USER_START] === 0x5a50) {
+    // the executable header the kernel loaded with the program: 'ZP', size, entry, BSS size
+    const image = m.mem[MEM.USER_START + 1];
+    const bss = m.mem[MEM.USER_START + 3];
+    const end = MEM.USER_START + image + bss;
+    const brk = rd('user_brk');
+    const usp = m.usp;
+    userMem = {
+      image,
+      bss,
+      heap: brk >= end && brk < MEM.USER_STACK_TOP ? brk - end : 0,
+      stack: usp > MEM.USER_START && usp <= MEM.USER_STACK_TOP ? MEM.USER_STACK_TOP - usp : 0,
+    };
+  }
   return {
+    userMem,
     prog: loaded ? readStr(ksym.get('prog_path')) : '',
     userRunning: loaded && rd('user_running') !== 0,
     syscalls: loaded ? rd('syscall_count') : 0,
