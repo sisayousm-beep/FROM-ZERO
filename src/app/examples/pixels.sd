@@ -1,0 +1,24 @@
+// 그림 화면: 0xE000부터 160×100 픽셀, 한 워드에 픽셀 4개 (4비트 색).
+// 화면 모드를 3(그림 + 글자)으로 바꾸고 줄무늬를 그립니다.
+
+const FB = 0xE000;
+
+fn pixel(x: int, y: int, c: int) {
+    let p = (FB + y * 40 + (x >> 2)) as *uint;
+    let shift = (3 - (x & 3)) * 4;
+    *p = (*p & ~(15 << shift)) | ((c & 15) << shift);
+}
+
+fn main() {
+    set_display(3);
+    for i in 0..2000 {
+        *((0xF000 + i) as *int) = 0;   // 글자 칸을 투명하게 (문자 0)
+    }
+    for y in 0..100 {
+        for x in 0..160 {
+            pixel(x, y, ((x + y) >> 3) & 15);
+        }
+    }
+    goto_xy(2, 1);
+    print("160x100, 16 colours");
+}

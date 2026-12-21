@@ -410,6 +410,7 @@ async function init(): Promise<void> {
     sys = buildSystem(2048, (msg) => post({ type: 'progress', msg }));
   } catch (e) {
     post({ type: 'fatal', message: 'system build failed: ' + String((e as Error).message ?? e) });
+    for (const msg of deferred.splice(0)) if ('id' in msg) reply(msg.id, false, undefined, 'system build failed');
     return;
   }
   let h = 0x811c9dc5;
@@ -438,10 +439,19 @@ async function init(): Promise<void> {
   });
   statT0 = performance.now();
   schedule(0);
+  for (const msg of deferred.splice(0)) handle(msg);
 }
 
-self.onmessage = (ev: MessageEvent<ToWorker>) => {
-  const msg = ev.data;
+/** Requests that arrived before the machine was built; answered once it is. */
+const deferred: ToWorker[] = [];
+
+self.onmessage = (ev: MessageEvent<ToWorker>) => handle(ev.data);
+
+function handle(msg: ToWorker): void {
+  if (!m && 'id' in msg) {
+    deferred.push(msg);
+    return;
+  }
   switch (msg.type) {
     case 'init':
       void init();
@@ -495,13 +505,15 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       if (!m) return reply(msg.id, false, undefined, 'not ready');
       try {
         const fs = hostFs();
-        const parts = msg.path.split('/').filter(Boolean);
-        for (let i = 1; i < parts.length; i++) {
-          const dir = '/' + parts.slice(0, i).join('/');
-          if (!fs.lookup(dir)) fs.mkdir(dir);
+        for (const f of msg.files) {
+          const parts = f.path.split('/').filter(Boolean);
+          for (let i = 1; i < parts.length; i++) {
+            const dir = '/' + parts.slice(0, i).join('/');
+            if (!fs.lookup(dir)) fs.mkdir(dir);
+          }
+          if (f.words) fs.writeFile(f.path, f.words);
+          else fs.writeFile(f.path, (f.text ?? '').replace(/\r\n/g, '\n').replace(/[^\n\t\x20-\x7e]/g, '?'));
         }
-        if (msg.words) fs.writeFile(msg.path, msg.words);
-        else fs.writeFile(msg.path, (msg.text ?? '').replace(/\r\n/g, '\n').replace(/[^\n\t\x20-\x7e]/g, '?'));
         const problems = fs.check();
         if (problems.length) throw new Error('file system check: ' + problems.join('; '));
         needSave = true;
@@ -555,4 +567,4 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       return;
   }
   schedule(0);
-};
+}

@@ -1,0 +1,32 @@
+// 배열과 반복문: 거품 정렬
+// 배열 data는 메모리의 연속된 워드입니다. 메모리 칸에서 data를 찾아
+// 정렬되는 모습을 지켜보세요.
+
+let data: [int; 10] = [29, 3, 71, 14, -5, 42, 8, 0, 16, 7];
+
+fn show() {
+    for i in 0..10 {
+        print_int(data[i]);
+        print(" ");
+    }
+    newline();
+}
+
+fn main() {
+    show();
+    let n = 10;
+    let swapped = true;
+    while swapped {
+        swapped = false;
+        for i in 1..n {
+            if data[i - 1] > data[i] {
+                let t = data[i - 1];
+                data[i - 1] = data[i];
+                data[i] = t;
+                swapped = true;
+            }
+        }
+        n -= 1;
+    }
+    show();
+}

@@ -1,0 +1,14 @@
+// 첫 프로그램: 글자를 화면에 씁니다.
+// print는 std 라이브러리 함수이고, 결국 putc가 화면 메모리(0xF000)에
+// 글자 하나하나를 써 넣습니다.
+
+fn main() {
+    println("Hello, FROM ZERO!");
+    for i in 1..=5 {
+        print("line ");
+        print_int(i);
+        print("  ");
+        print_bin(i as uint, 4);
+        newline();
+    }
+}

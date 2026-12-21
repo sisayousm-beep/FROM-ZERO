@@ -95,7 +95,11 @@ export function VmScreen({ onKey, label }: { onKey?: (code: number) => void; lab
           {!powered && <div className="vm-off">POWER OFF</div>}
         </div>
       </div>
-      {!focused && powered && <div className="vm-hint">클릭하면 키보드가 이 컴퓨터에 연결됩니다 · click to type</div>}
+      {powered && (
+        <div className={'vm-hint' + (focused ? ' on' : '')}>
+          {focused ? '● 키보드가 이 컴퓨터에 연결됨 · 다른 곳을 누르면 풀립니다' : '클릭하면 키보드가 이 컴퓨터에 연결됩니다 · click to type'}
+        </div>
+      )}
     </div>
   );
 }

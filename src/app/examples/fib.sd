@@ -1,0 +1,19 @@
+// 재귀: fib가 자기 자신을 부를 때마다 스택에 새 프레임이 생깁니다.
+// fib 안에 정지점을 걸고 "호출 스택" 칸을 보세요.
+
+fn fib(n: int) -> int {
+    if n < 2 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn main() {
+    for i in 0..15 {
+        print("fib(");
+        print_int(i);
+        print(") = ");
+        print_int(fib(i));
+        newline();
+    }
+}

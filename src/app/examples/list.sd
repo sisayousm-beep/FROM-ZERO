@@ -1,0 +1,33 @@
+// 구조체와 포인터: 연결 리스트
+// malloc은 힙에서 워드를 떼어 주고, 노드는 next 포인터로 이어집니다.
+
+struct Node {
+    value: int,
+    next: *Node,
+}
+
+fn push(head: *Node, v: int) -> *Node {
+    let n = malloc(sizeof(Node)) as *Node;
+    n.value = v;
+    n.next = head;
+    return n;
+}
+
+fn main() {
+    let head: *Node = null;
+    for i in 1..=6 {
+        head = push(head, i * i);
+    }
+    let p = head;
+    let total = 0;
+    while p != null {
+        print_int(p.value);
+        print(" -> ");
+        total += p.value;
+        p = p.next;
+    }
+    println("null");
+    print("sum = ");
+    print_int(total);
+    newline();
+}

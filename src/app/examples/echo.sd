@@ -1,0 +1,16 @@
+// 키보드 입력: 아래 입력 칸에 글자를 치면 키보드 장치의 버퍼로 들어갑니다.
+// getc는 키보드 포트(0x10, 0x11)를 읽어 글자를 꺼냅니다.
+
+fn main() {
+    let buf: [char; 40];
+    println("What is your name?");
+    print("> ");
+    read_line(buf, 40);
+    print("Hello, ");
+    let i = 0;
+    while buf[i] != 0 {
+        print_char(to_upper(buf[i]));
+        i += 1;
+    }
+    println("!");
+}

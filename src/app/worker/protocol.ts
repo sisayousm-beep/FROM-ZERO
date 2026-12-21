@@ -24,7 +24,8 @@ export type ToWorker =
   | { type: 'watch'; addr: number; count: number; follow?: 'pc' | 'sp' | null }
   | { type: 'frames'; on: boolean }
   | { type: 'snapshot'; id: number }
-  | { type: 'install'; id: number; path: string; words?: number[]; text?: string; run?: string }
+  /** Write files onto the disk (then restart, since the kernel caches the allocation table). */
+  | { type: 'install'; id: number; files: { path: string; words?: number[]; text?: string }[]; run?: string }
   | { type: 'readfile'; id: number; path: string }
   | { type: 'listdir'; id: number; path: string }
   | { type: 'factory'; id: number }

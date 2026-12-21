@@ -74,8 +74,8 @@ class VmClient {
   readfile(path: string): Promise<Uint16Array> {
     return this.request<Uint16Array>({ type: 'readfile', path });
   }
-  install(path: string, data: { words?: number[]; text?: string; run?: string }): Promise<void> {
-    return this.request<void>({ type: 'install', path, ...data });
+  install(files: { path: string; words?: number[]; text?: string }[], run?: string): Promise<void> {
+    return this.request<void>({ type: 'install', files, run });
   }
   factory(): Promise<void> {
     return this.request<void>({ type: 'factory' });

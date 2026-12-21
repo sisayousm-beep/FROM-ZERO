@@ -49,6 +49,8 @@ export interface AsmResult {
   origin: number;
   image: Uint16Array;
   symbols: Map<string, number>;
+  /** Names defined as labels (the rest of `symbols` are .equ constants). */
+  labels: Set<string>;
   listing: ListingLine[];
   /** Address → assembly source line (first word of each instruction). */
   asmLines: Map<number, SourceLoc>;
@@ -287,6 +289,7 @@ export function assemble(input: string | AsmSource[], opts: { origin?: number } 
   const errors: AsmError[] = [];
   const stmts: Stmt[] = [];
   const symbols = new Map<string, number>();
+  const labels = new Set<string>();
   const equs = new Map<string, { expr: string; scope: string; file: string; line: number }>();
   let pc = opts.origin ?? 0;
   let scope = '';
@@ -314,6 +317,7 @@ export function assemble(input: string | AsmSource[], opts: { origin?: number } 
           const full = qualify(name, scope);
           if (symbols.has(full) || equs.has(full)) throw new AsmFail(`레이블 '${name}'이(가) 이미 정의되어 있습니다`);
           symbols.set(full, pc);
+          labels.add(full);
           text = text.slice(lm[0].length).trim();
         }
         if (!text) continue;
@@ -521,6 +525,7 @@ export function assemble(input: string | AsmSource[], opts: { origin?: number } 
     origin: memory.size ? lo : opts.origin ?? 0,
     image,
     symbols,
+    labels,
     listing,
     asmLines,
     srcLines,
