@@ -1,0 +1,195 @@
+/**
+ * Journey 진행 상황. 이 브라우저의 localStorage에만 저장합니다 (서버 없음).
+ *  - 본 구역(seen): 장의 각 구역이 화면에 나타난 적이 있는가 → "방문함"
+ *  - 실습(ex): 시도 횟수, 연 힌트 수, 해답을 본 적, 통과 여부와 마지막 작업
+ *  - 깊이(depth)와 마지막으로 본 장(last) → "이어서 하기"
+ * "방문함"과 "완료함"은 따로 셉니다: 읽기만 한 장은 완료가 아닙니다.
+ */
+import { useSyncExternalStore } from 'react';
+import { CHAPTERS, exercisesOf, PROVIDERS, type Depth } from './exercises';
+import type { Circuit } from '../lib/lab';
+
+export interface ExState {
+  attempts: number;
+  /** 연 힌트 수 (0–5). */
+  hints: number;
+  passed?: boolean;
+  passedAt?: number;
+  /** 해답 넣기를 누른 적이 있음 (통과해도 따로 표시). */
+  solutionShown?: boolean;
+  /** 마지막 작업: 회로, 코드, 카드 순서, 비트 값. */
+  work?: unknown;
+  /** 통과했을 때의 작업 (회로는 다음 실습의 부품이 됩니다). */
+  passedWork?: unknown;
+}
+
+export interface JourneyState {
+  v: 1;
+  depth: Depth;
+  seen: Record<string, number>;
+  ex: Record<string, ExState>;
+  last?: { chapter: number; at: number };
+  /** 처음 연 때. */
+  started?: number;
+}
+
+const KEY = 'fz.journey.v1';
+const fresh = (): JourneyState => ({ v: 1, depth: 'beginner', seen: {}, ex: {} });
+
+function load(): JourneyState {
+  try {
+    const s = localStorage.getItem(KEY);
+    if (!s) return fresh();
+    const j = JSON.parse(s) as JourneyState;
+    if (j.v !== 1 || typeof j.ex !== 'object' || typeof j.seen !== 'object') return fresh();
+    if (!['beginner', 'standard', 'advanced'].includes(j.depth)) j.depth = 'beginner';
+    return j;
+  } catch {
+    return fresh();
+  }
+}
+
+let state: JourneyState = typeof localStorage === 'undefined' ? fresh() : load();
+const listeners = new Set<() => void>();
+
+function save(): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+  } catch {
+    /* 저장할 수 없으면 이 탭 안에서만 기억합니다 */
+  }
+}
+
+export function update(f: (s: JourneyState) => JourneyState): void {
+  state = f(state);
+  save();
+  for (const l of listeners) l();
+}
+
+function subscribe(l: () => void): () => void {
+  listeners.add(l);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === KEY) {
+      state = load();
+      l();
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    listeners.delete(l);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+export function useJourney(): JourneyState {
+  return useSyncExternalStore(subscribe, () => state, () => state);
+}
+
+export const getJourney = () => state;
+
+// ── 바꾸기 ───────────────────────────────────────────────────────
+
+export function setDepth(depth: Depth): void {
+  update((s) => ({ ...s, depth }));
+}
+
+export function markSeen(id: string): void {
+  if (state.seen[id]) return;
+  update((s) => ({ ...s, seen: { ...s.seen, [id]: Date.now() }, started: s.started ?? Date.now() }));
+}
+
+export function markChapter(chapter: number): void {
+  if (state.last?.chapter === chapter) return;
+  update((s) => ({ ...s, last: { chapter, at: Date.now() }, started: s.started ?? Date.now() }));
+}
+
+const exOf = (s: JourneyState, id: string): ExState => s.ex[id] ?? { attempts: 0, hints: 0 };
+
+export function patchEx(id: string, f: (e: ExState) => ExState): void {
+  update((s) => ({ ...s, ex: { ...s.ex, [id]: f(exOf(s, id)) } }));
+}
+
+export function saveWork(id: string, work: unknown): void {
+  patchEx(id, (e) => ({ ...e, work }));
+}
+
+export function recordAttempt(id: string, passed: boolean, work: unknown): void {
+  patchEx(id, (e) => ({
+    ...e,
+    attempts: e.attempts + 1,
+    work,
+    ...(passed ? { passed: true, passedAt: e.passedAt ?? Date.now(), passedWork: work } : {}),
+  }));
+}
+
+export function openHint(id: string, level: number): void {
+  patchEx(id, (e) => ({ ...e, hints: Math.max(e.hints, Math.min(5, level)) }));
+}
+
+export function markSolutionShown(id: string): void {
+  patchEx(id, (e) => ({ ...e, solutionShown: true }));
+}
+
+export function resetExercise(id: string): void {
+  patchEx(id, (e) => ({ ...e, work: undefined }));
+}
+
+export function resetAll(): void {
+  update(() => fresh());
+}
+
+// ── 읽기 ─────────────────────────────────────────────────────────
+
+/** 학습자가 통과시킨 부품 회로 (실습 id → 회로). */
+export function passedCircuits(s: JourneyState): Record<string, Circuit | undefined> {
+  const out: Record<string, Circuit | undefined> = {};
+  for (const e of PROVIDERS) {
+    const x = s.ex[e.id];
+    if (x?.passed && x.passedWork && typeof x.passedWork === 'object') out[e.id] = x.passedWork as Circuit;
+  }
+  return out;
+}
+
+export interface ChapterProgress {
+  /** 본 구역 수 / 전체 구역 수. */
+  seen: number;
+  sections: number;
+  /** 이 깊이의 실습 중 통과한 수. */
+  passed: number;
+  total: number;
+  visited: boolean;
+  completed: boolean;
+  /** 남은 시간 (분, 읽기 + 남은 실습). */
+  minutesLeft: number;
+  minutesTotal: number;
+}
+
+/** 장마다 같은 다섯 구역: 왜 → 개념 → 해 보기 → 실습 → 정리. */
+export const SECTION_KINDS = ['why', 'concept', 'try', 'practice', 'recap'] as const;
+export type SectionKind = (typeof SECTION_KINDS)[number];
+export const SECTION_TITLES: Record<SectionKind, string> = { why: '왜', concept: '개념', try: '해 보기', practice: '실습', recap: '정리' };
+export const sectionId = (n: number, k: SectionKind) => `ch${n}.${k}`;
+const SECTION_IDS: Record<number, string[]> = Object.fromEntries(CHAPTERS.map((c) => [c.n, SECTION_KINDS.map((k) => sectionId(c.n, k))]));
+
+export function chapterProgress(s: JourneyState, n: number): ChapterProgress {
+  const meta = CHAPTERS[n];
+  const exs = exercisesOf(n, s.depth);
+  const passed = exs.filter((e) => s.ex[e.id]?.passed).length;
+  const ids = SECTION_IDS[n] ?? [];
+  const seen = ids.filter((id) => s.seen[id]).length;
+  const anySeen = Object.keys(s.seen).some((k) => k.startsWith(`ch${n}.`));
+  const reading = meta.reading[s.depth];
+  const readLeft = ids.length ? Math.round(reading * (1 - seen / ids.length)) : anySeen ? 0 : reading;
+  const exLeft = exs.filter((e) => !s.ex[e.id]?.passed).reduce((t, e) => t + e.minutes, 0);
+  const exTotal = exs.reduce((t, e) => t + e.minutes, 0);
+  return {
+    seen,
+    sections: ids.length,
+    passed,
+    total: exs.length,
+    visited: anySeen || s.last?.chapter === n,
+    completed: exs.length > 0 && passed === exs.length,
+    minutesLeft: readLeft + exLeft,
+    minutesTotal: reading + exTotal,
+  };
+}

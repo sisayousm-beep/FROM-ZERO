@@ -8,7 +8,8 @@ import type { Machine } from '../../core/machine/machine';
  * The screen and keyboard of a machine that runs on this page (the
  * debugger's workbench machine). `version` changes whenever it should redraw.
  */
-export function MachineScreen({ machine, version, onKey }: { machine: Machine; version: number; onKey?: (code: number) => void }) {
+/** mode를 주면 기계의 화면 모드 대신 그 모드로 그립니다 (예: 프로그램이 끝난 뒤 메모리에 남은 그림 보기). */
+export function MachineScreen({ machine, version, onKey, mode }: { machine: Machine; version: number; onKey?: (code: number) => void; mode?: number }) {
   const wrap = useRef<HTMLDivElement>(null);
   const gfx = useRef<HTMLCanvasElement>(null);
   const txt = useRef<HTMLCanvasElement>(null);
@@ -33,12 +34,12 @@ export function MachineScreen({ machine, version, onKey }: { machine: Machine; v
       text: m.mem.subarray(MEM.TEXT_START, MEM.TEXT_START + MEM.TEXT_WORDS),
       fb: m.mem.subarray(MEM.FB_START, MEM.FB_START + MEM.FB_WORDS),
       palette: m.dev.palette,
-      mode: m.dev.dispMode,
+      mode: mode ?? m.dev.dispMode,
       cursor: m.dev.cursor,
       powered: m.state !== 'poweroff',
     });
     wrap.current?.style.setProperty('--vm-border', rgb12css(m.dev.palette[m.dev.border & 15]));
-  }, [machine, version]);
+  }, [machine, version, mode]);
 
   return (
     <div

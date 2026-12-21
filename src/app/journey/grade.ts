@@ -323,19 +323,27 @@ export function gradeMicro(order: MicroOp[], setups: MicroSetup[]): Grade & { tr
     const recs = cpu.runScript(order);
     traces.push(recs.map((r) => r.rtl + (r.writes.length ? '   → ' + r.writes.map((w) => `${w.dst}=${w.val.toString(16).toUpperCase().padStart(4, '0')}`).join(', ') : '')));
     const got = stateOf(m, before);
+    // 값은 모두 16진수 4자리로 (실행 기록, 시작 상태와 같은 표기), 데이터 레지스터는 괄호 안에 10진수도.
     const diffs: string[] = [];
-    for (let i = 0; i < 8; i++) if (got.r[i] !== want.r[i]) diffs.push(`${i === 7 ? 'SP' : 'R' + i}: 기대 ${want.r[i]}, 결과 ${got.r[i]}`);
-    if (got.pc !== want.pc) diffs.push(`PC: 기대 ${want.pc.toString(16).toUpperCase()}, 결과 ${got.pc.toString(16).toUpperCase()}`);
+    for (let i = 0; i < 8; i++)
+      if (got.r[i] !== want.r[i]) diffs.push(i === 7 ? `SP: 기대 ${hx(want.r[i])}, 결과 ${hx(got.r[i])}` : `R${i}: 기대 ${hxd(want.r[i])}, 결과 ${hxd(got.r[i])}`);
+    if (got.pc !== want.pc) diffs.push(`PC: 기대 ${hx(want.pc)}, 결과 ${hx(got.pc)}`);
     if (got.flags !== want.flags) diffs.push(`플래그: 기대 ${flagText(want.flags)}, 결과 ${flagText(got.flags)}`);
     const memKey = (x: [number, number][]) => x.map(([a, v]) => `${a}:${v}`).join(',');
-    if (memKey(got.mem) !== memKey(want.mem))
-      diffs.push(`메모리: 기대 [${want.mem.map(([a, v]) => `${a.toString(16)}=${v}`).join(' ')}], 결과 [${got.mem.map(([a, v]) => `${a.toString(16)}=${v}`).join(' ')}]`);
+    const memText = (x: [number, number][]) => x.map(([a, v]) => `M[${hx(a)}]=${hx(v)}`).join(' ') || '바뀐 곳 없음';
+    if (memKey(got.mem) !== memKey(want.mem)) diffs.push(`메모리: 기대 ${memText(want.mem)}, 결과 ${memText(got.mem)}`);
     if (m.state === 'fault') diffs.push('잘못(fault): ' + m.haltReason);
-    const label = regList(Object.fromEntries(Object.entries(s.regs).filter(([k]) => k !== '7')));
+    const label = Object.entries(s.regs)
+      .filter(([k]) => k !== '7')
+      .map(([k, v]) => `R${k}=${hxd(u16(v))}`)
+      .join(' ');
     return { label, ok: diffs.length === 0, expected: '실제 CPU와 같은 결과', actual: diffs.length ? diffs.join(' · ') : '같음' };
   });
   return { ...passFail(cases, [], '시험'), traces };
 }
+
+const hx = (v: number) => v.toString(16).toUpperCase().padStart(4, '0');
+const hxd = (v: number) => `${hx(v)} (${s16(v)})`;
 
 function flagText(f: number): string {
   return ['Z', 'C', 'N', 'V'].filter((_, i) => f & (1 << i)).join('') || '없음';
@@ -380,8 +388,8 @@ export function gradeProgram(
   name: string,
   scenarios: ProgramScenario[],
   check: ProgramCheck,
-): Grade & { errors: { line: number; message: string }[]; words: number; image: Uint16Array | null; runs: ProgramRun[]; screen: string } {
-  const none = { image: null, runs: [] as ProgramRun[], screen: '' };
+): Grade & { errors: { line: number; message: string }[]; words: number; image: Uint16Array | null; runs: ProgramRun[]; screen: string; vm: DawnVM | null } {
+  const none = { image: null, runs: [] as ProgramRun[], screen: '', vm: null };
   const b = compileProgram(source, name + '.sd');
   if (!b.ok || !b.asmResult) {
     const errors = b.errors.map((e) => ({ line: e.line, message: e.message }));
@@ -390,7 +398,7 @@ export function gradeProgram(
   const image = programImage(b.asmResult, USER_ORIGIN);
   const vm = new DawnVM(diskWith([{ path: `/bin/${name}`, data: image }]));
   const boot = vm.boot();
-  if (!/> $/.test(boot)) return { ...passFail([], ['컴퓨터가 셸까지 켜지지 않았습니다.'], ''), errors: [], words: image.length, ...none, image };
+  if (!/> $/.test(boot)) return { ...passFail([], ['컴퓨터가 셸까지 켜지지 않았습니다.'], ''), errors: [], words: image.length, ...none, image, vm };
   const runs: ProgramRun[] = [];
   for (const sc of scenarios) {
     vm.take();
@@ -413,7 +421,7 @@ export function gradeProgram(
   const cases = check(runs, vm);
   const stuck = runs.find((r) => !r.finished);
   const problems = stuck ? [`'${stuck.scenario.command}'이(가) 끝나지 않아 셸로 돌아오지 않았습니다 (반복문이 끝나는지 확인하세요).`] : [];
-  return { ...passFail(cases, problems, '확인'), errors: [], words: image.length, image, runs, screen: vm.screen() };
+  return { ...passFail(cases, problems, '확인'), errors: [], words: image.length, image, runs, screen: vm.screen(), vm };
 }
 
 /** 글을 비교하기 좋게: 줄 끝 빈칸과 맨 끝 빈 줄을 지운다. */
