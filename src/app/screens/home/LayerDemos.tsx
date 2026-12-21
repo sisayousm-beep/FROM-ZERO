@@ -26,7 +26,7 @@ import { Bench } from '../../lib/bench';
 import { hex4, s16 } from '../../lib/format';
 import { ideCompile } from '../../lib/ideBuild';
 import { rgb12css } from '../../lib/screen';
-import { useVmStarted, vm } from '../../lib/vm';
+import { launchProgram, useVmStarted, vm } from '../../lib/vm';
 
 export default function LayerDemo({ layer }: { layer: number }) {
   switch (layer) {
@@ -592,10 +592,7 @@ function AppsDemo() {
   const st = useVmStarted();
   if (!st.ready) return <p className="small muted kr">가상 컴퓨터를 준비하는 중…</p>;
   const progs = st.ready.programs;
-  const launch = (name: string) => {
-    vm.send({ type: 'type', text: name + '\n' });
-    location.hash = '#/computer';
-  };
+  const launch = launchProgram;
   const row = (p: (typeof progs)[number]): ReactNode => (
     <tr key={p.name}>
       <td>

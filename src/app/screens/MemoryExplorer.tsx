@@ -17,6 +17,7 @@ import { bin16, chr, hex4, s16 } from '../lib/format';
 import { memoryRegions, parseAddress, parseValue, pixels, printable, regionAt, runtimeSymbolNote, searchMemory, SymbolIndex, textCell, type Region } from '../lib/memMap';
 import { rgb12css } from '../lib/screen';
 import { useVmStarted, vm } from '../lib/vm';
+import { useRoute } from '../router';
 import type { SnapshotData } from '../worker/protocol';
 
 type Fmt = 'hex' | 'dec' | 'sdec' | 'bin';
@@ -51,6 +52,14 @@ function cellText(w: number, fmt: Fmt): string {
 }
 
 /** "/bin/sh" → "sh" (시스템 프로그램만 기호 표가 있다). */
+/** 주소가 속한 이미지: 소스 화면(#/sources?image=&sym=)에 넘길 이름. 실행 중인 프로그램이 없으면 사용자 영역은 없음. */
+function imageOf(a: number, snap: SnapshotData): string | null {
+  if (a < MEM.ROM_END) return 'rom';
+  if (a >= MEM.KERNEL_START && a < MEM.USER_START) return 'kernel';
+  if (a >= MEM.USER_START && a < MEM.FB_START) return progKey(snap.kernel.prog) || null;
+  return null;
+}
+
 function progKey(path: string): string {
   const m = /^\/bin\/([^/]+)$/.exec(path);
   return m ? m[1] : '';
@@ -180,6 +189,15 @@ export default function MemoryExplorer() {
     },
     [reveal],
   );
+
+  // 다른 화면에서 #/memory?addr=1234 로 들어오면 그 주소를 연다 (16진수)
+  const route = useRoute();
+  const addrQ = route.query.addr;
+  useEffect(() => {
+    if (!addrQ) return;
+    const a = parseInt(addrQ, 16);
+    if (Number.isFinite(a) && a >= 0 && a <= 0xffff) go(a);
+  }, [addrQ, go]);
 
   const pc = snap ? snap.regs.pc : -1;
   const sp = snap ? snap.regs.r[7] : -1;
@@ -803,6 +821,14 @@ function Inspector({
         <div className="small">
           이름: <b className="num">{near.name}</b>
           {near.off ? <span className="num"> + {near.off}</span> : ' (이 주소에서 시작)'}
+          {imageOf(sel, snap) && !/^__str\d+$/.test(near.name) && (
+            <>
+              {' · '}
+              <a href={`#/sources?image=${imageOf(sel, snap)}&sym=${encodeURIComponent(near.name)}`} title="이 기호를 정의한 소스 코드를 엽니다">
+                소스 →
+              </a>
+            </>
+          )}
           {runtimeSymbolNote(near.name) && <div className="small kr muted">{runtimeSymbolNote(near.name)}</div>}
         </div>
       )}

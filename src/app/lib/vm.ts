@@ -166,6 +166,17 @@ class VmClient {
 
 export const vm = new VmClient();
 
+/** 셸에 입력할 실행 명령. 인자가 꼭 필요한 프로그램(edit)에는 예시 인자를 붙인다. */
+export function programCommand(name: string): string {
+  return name === 'edit' ? 'edit notes.txt' : name;
+}
+
+/** 셸이 입력을 기다릴 때 실행 명령을 키보드 장치에 넣고, 컴퓨터 화면으로 간다. */
+export function launchProgram(name: string): void {
+  vm.send({ type: 'type', text: programCommand(name) + '\n' });
+  location.hash = '#/computer';
+}
+
 export function useVm(): VmUiState {
   return useSyncExternalStore(vm.subscribe, vm.getState, vm.getState);
 }
