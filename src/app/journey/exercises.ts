@@ -15,7 +15,7 @@ import type { Circuit, Overrides, Part, PartKind, Wire } from '../lib/lab';
 import { FETCH, executeSeq, type MicroOp } from '../../core/cpu/microcode';
 import { assemble } from '../../core/asm/assembler';
 import { system } from '../../sys/headless';
-import type { AsmTest, CaseResult, CircuitSpec, MicroSetup, ProgramCheck, ProgramScenario, SeedTest } from './grade';
+import type { AsmTest, CaseResult, CircuitSpec, MicroSetup, ProgramCheck, ProgramScenario, Required, SeedTest } from './grade';
 import { s16, tidy } from './grade';
 
 export type Depth = 'beginner' | 'standard' | 'advanced';
@@ -100,7 +100,34 @@ export interface AsmEx extends Base {
   start: string;
   tests: AsmTest[];
   forbid?: string[];
+  /** 꼭 써야 하는 명령. */
+  require?: Required[];
   solution: string;
+}
+
+export interface PixelEx extends Base {
+  kind: 'pixels';
+  /** 목표 그림: 줄마다 1바이트 (맨 왼쪽 점이 128의 자리). */
+  rows: number[];
+}
+
+export interface WordsEx extends Base {
+  kind: 'words';
+  /** 처음에 적혀 있는 워드 (16진수, ; 뒤는 주석). */
+  start: string;
+  /** 쓸 명령의 표: 워드, 이름, 하는 일. */
+  table: [string, string, string][];
+  tests: AsmTest[];
+  require?: Required[];
+  solution: string;
+}
+
+export interface RamEx extends Base {
+  kind: 'ram';
+  /** 저장되어 있어야 할 값 (주소 → 4비트). 나머지 칸은 0이어야 합니다. */
+  cells: Record<number, number>;
+  /** 마지막에 읽고 있어야 할 주소. */
+  read: number;
 }
 
 export interface SeedEx extends Base {
@@ -131,7 +158,7 @@ export interface ProgramEx extends Base {
   solution: string;
 }
 
-export type Exercise = BitsEx | CircuitEx | MicroEx | AsmEx | SeedEx | ShellEx | ProgramEx;
+export type Exercise = BitsEx | PixelEx | CircuitEx | RamEx | MicroEx | WordsEx | AsmEx | SeedEx | ShellEx | ProgramEx;
 
 /** 가상 컴퓨터(작업자 스레드)의 디스크를 읽는 방법. */
 export interface FsReader {
@@ -224,6 +251,24 @@ const ch0: Exercise[] = [
       '1 + 2 + 4 + … + 128을 더해 보세요.',
       '그 합은 256보다 1 작습니다. 그래서 8비트는 0부터 255까지 256가지를 나타냅니다.',
       '여덟 개를 모두 켜세요: 1111 1111 = 255.',
+    ],
+  },
+  {
+    kind: 'pixels',
+    id: 'ch0.pixels',
+    chapter: 0,
+    title: '비트로 그림 그리기',
+    depth: 'beginner',
+    minutes: 4,
+    rows: [0x3c, 0x42, 0xa5, 0x81, 0xa5, 0x99, 0x42, 0x3c],
+    goal: '점 하나가 비트 하나입니다. 1은 칠한 점, 0은 빈 점입니다. 왼쪽 그림과 똑같이 8 × 8 점을 켜 보세요. 한 줄이 8비트, 곧 1바이트입니다.',
+    link: { text: '그림 화면의 메모리 (E000부터)', href: '#/memory?addr=E000' },
+    hints: [
+      '한 줄씩 보세요. 첫 줄은 가운데 네 점만 켜져 있습니다.',
+      '한 줄은 수 하나입니다. 맨 왼쪽 점이 128, 그다음이 64, …, 맨 오른쪽 점이 1의 자리입니다.',
+      '첫 줄은 32 + 16 + 8 + 4 = 60입니다. 줄 오른쪽의 수가 목표와 같으면 그 줄은 맞습니다.',
+      '그림은 좌우가 같습니다. 1번째 줄과 8번째 줄, 2번째 줄과 7번째 줄도 서로 같습니다.',
+      '줄마다의 수: 60, 66, 165, 129, 165, 153, 66, 60.',
     ],
   },
   {
@@ -483,6 +528,49 @@ const ch2: Exercise[] = [
   },
   {
     kind: 'circuit',
+    id: 'ch2.add2',
+    chapter: 2,
+    title: '덧셈기를 이어 두 자리 더하기',
+    depth: 'beginner',
+    minutes: 5,
+    goal: '두 자리 수 a(a1 a0)와 b(b1 b0)를 더해 s1 s0과 마지막 올림 c2를 내세요. 아랫자리의 올림을 윗자리에 넣어 주면 됩니다. 같은 방법으로 16개를 이은 것이 CPU의 덧셈기입니다.',
+    spec: {
+      inputs: ['a0', 'b0', 'a1', 'b1'],
+      outputs: ['s0', 's1', 'c2'],
+      fn: ([a0, b0, a1, b1]) => {
+        const s = a0 + 2 * a1 + b0 + 2 * b1;
+        return [s & 1, (s >> 1) & 1, s >> 2];
+      },
+      allowed: ['fa', 'ha', ...ADD_PARTS],
+    },
+    palette: ['fa', 'ha', ...ADD_PARTS],
+    link: { text: '올림이 16자리를 지나가는 모습', href: '#/alu' },
+    start: circuit(['a0', 'b0', 'a1', 'b1'], ['s0', 's1', 'c2']),
+    solution: circuit(
+      ['a0', 'b0', 'a1', 'b1'],
+      ['s0', 's1', 'c2'],
+      [P('h0', 'ha', 220, 50), P('f1', 'fa', 390, 200)],
+      [
+        W(T('a0'), 0, 'h0', 0),
+        W(T('b0'), 0, 'h0', 1),
+        W(T('a1'), 0, 'f1', 0),
+        W(T('b1'), 0, 'f1', 1),
+        W('h0', 1, 'f1', 2),
+        W('h0', 0, O('s0'), 0),
+        W('f1', 0, O('s1'), 0),
+        W('f1', 1, O('c2'), 0),
+      ],
+    ),
+    hints: [
+      '종이에 두 자리 수를 더하듯이 하세요. 먼저 아랫자리(a0, b0), 그다음 윗자리(a1, b1).',
+      '아랫자리에는 더 아래에서 올라오는 올림이 없으니 반가산기면 됩니다.',
+      '윗자리는 a1, b1과 아랫자리의 올림까지 세 비트를 더합니다. 그래서 전가산기입니다.',
+      '반가산기의 carry를 전가산기의 cin에 이으세요. 이 선이 자리올림이 지나가는 길입니다.',
+      'HA(a0, b0) → s0, carry; FA(a1, b1, carry) → s1, cout; cout → c2.',
+    ],
+  },
+  {
+    kind: 'circuit',
     id: 'ch2.mux',
     chapter: 2,
     title: '멀티플렉서',
@@ -620,6 +708,65 @@ const ch3: Exercise[] = [
   },
   {
     kind: 'circuit',
+    id: 'ch3.reg2',
+    chapter: 3,
+    title: '두 비트 레지스터',
+    depth: 'beginner',
+    minutes: 4,
+    goal: 'CLK가 0에서 1로 오르는 순간 D1과 D0을 함께 저장하는 2비트 레지스터를 만드세요. D 플립플롭(DFF) 부품을 씁니다. CPU의 레지스터는 이것이 16비트일 뿐입니다.',
+    spec: {
+      inputs: ['D0', 'D1', 'CLK'],
+      outputs: ['Q0', 'Q1'],
+      seq: [
+        { set: { D0: 1, D1: 0 }, note: '저장할 값을 준비' },
+        { set: { CLK: 1 }, expect: { Q0: 1, Q1: 0 }, note: '오르는 순간 두 비트를 함께 저장' },
+        { set: { D0: 0, D1: 1 }, expect: { Q0: 1, Q1: 0 }, note: 'CLK=1인 동안 D가 바뀌어도 그대로' },
+        { set: { CLK: 0 }, expect: { Q0: 1, Q1: 0 }, note: '내려갈 때도 그대로' },
+        { set: { CLK: 1 }, expect: { Q0: 0, Q1: 1 }, note: '다시 오르는 순간 새 값' },
+        { set: { CLK: 0 }, expect: { Q0: 0, Q1: 1 }, note: '유지' },
+        { set: { D0: 1 }, expect: { Q0: 0, Q1: 1 }, note: 'CLK=0인 동안 D가 바뀌어도 그대로' },
+        { set: { CLK: 1 }, expect: { Q0: 1, Q1: 1 }, note: '오르는 순간 저장' },
+      ],
+      allowed: ['dff', 'dlatch', ...GATES1],
+    },
+    palette: ['dff', 'dlatch', ...GATES1],
+    link: { text: 'CPU 레지스터 R0–R7 (각 16비트)', href: '#/cpu' },
+    start: circuit(['D0', 'D1', 'CLK'], ['Q0', 'Q1']),
+    solution: circuit(
+      ['D0', 'D1', 'CLK'],
+      ['Q0', 'Q1'],
+      [P('f0', 'dff', 300, 40), P('f1', 'dff', 300, 160)],
+      [W(T('D0'), 0, 'f0', 0), W(T('CLK'), 0, 'f0', 1), W(T('D1'), 0, 'f1', 0), W(T('CLK'), 0, 'f1', 1), W('f0', 0, O('Q0'), 0), W('f1', 0, O('Q1'), 0)],
+    ),
+    hints: [
+      '플립플롭 하나가 한 비트를 기억합니다. 두 비트를 기억하려면 몇 개가 필요할까요?',
+      '플립플롭의 D에는 저장할 비트를, CLK에는 클록을 넣습니다.',
+      '두 비트가 같은 순간에 저장되어야 하므로 같은 CLK를 두 플립플롭에 모두 이으세요.',
+      'D 래치를 쓰면 CLK=1인 동안 값이 계속 따라 바뀌어 셋째 단계에서 틀립니다. DFF를 쓰세요.',
+      'DFF(D0, CLK) → Q0; DFF(D1, CLK) → Q1.',
+    ],
+  },
+  {
+    kind: 'ram',
+    id: 'ch3.ram',
+    chapter: 3,
+    title: '주소로 쓰고 읽기',
+    depth: 'beginner',
+    minutes: 4,
+    goal: '8칸 × 4비트 메모리입니다. 5번 칸(주소 101)에 1010을 쓰고, 2번 칸(주소 010)에 0110을 쓴 다음, 주소를 다시 5번으로 돌려 1010을 읽으세요. 다른 칸은 건드리지 않습니다.',
+    cells: { 5: 0b1010, 2: 0b0110 },
+    read: 5,
+    link: { text: '64K 워드 메모리 전체 보기', href: '#/memory' },
+    hints: [
+      '쓰기에는 세 가지가 필요합니다: 어디에(주소), 무엇을(데이터), 지금 쓴다(WE).',
+      '주소와 데이터를 맞추고 WE를 1로 한 뒤 "클록 한 번"을 누르면 그 칸에만 저장됩니다.',
+      '두 번째 값을 쓰기 전에 주소와 데이터를 모두 바꾸세요. 주소를 바꾸지 않으면 같은 칸을 덮어씁니다.',
+      '읽을 때는 클록이 필요 없습니다. 주소만 맞추면 그 칸의 값이 바로 출력에 나옵니다. WE는 0으로 돌려 두면 안전합니다.',
+      '주소 101, 데이터 1010, WE 1, 클록 → 주소 010, 데이터 0110, 클록 → WE 0, 주소 101.',
+    ],
+  },
+  {
+    kind: 'circuit',
     id: 'ch3.dlatch',
     chapter: 3,
     title: 'D 래치',
@@ -668,6 +815,68 @@ const ch3: Exercise[] = [
       'EN=1이고 D=1이면 S̄만 0이 되어야 하고, EN=1이고 D=0이면 R̄만 0이 되어야 합니다.',
       'S̄ = NAND(D, EN), R̄ = NAND(NOT D, EN).',
       'NOT(D); NAND(D, EN) → SR의 S̄; NAND(NOT D, EN) → SR의 R̄; SR의 Q, Q̄ → 램프.',
+    ],
+  },
+  {
+    kind: 'circuit',
+    id: 'ch3.cell',
+    chapter: 3,
+    title: '두 칸짜리 메모리 만들기',
+    depth: 'standard',
+    minutes: 9,
+    goal: '1비트 칸 두 개로 된 메모리를 만드세요. A가 주소(0번 칸 또는 1번 칸), D가 쓸 값, WE가 쓰기입니다. WE=1인 동안 A가 고른 칸에만 D가 들어가고, Q에는 언제나 A가 고른 칸의 값이 나옵니다.',
+    spec: {
+      inputs: ['A', 'D', 'WE'],
+      outputs: ['Q'],
+      seq: [
+        { set: { A: 0, D: 1, WE: 0 }, note: '0번 칸을 고르고 값을 준비' },
+        { set: { WE: 1 }, expect: { Q: 1 }, note: '0번 칸에 1 쓰기' },
+        { set: { WE: 0 }, expect: { Q: 1 }, note: '쓰기 끝' },
+        { set: { A: 1, D: 0 }, note: '1번 칸을 고르고 값을 준비' },
+        { set: { WE: 1 }, expect: { Q: 0 }, note: '1번 칸에 0 쓰기' },
+        { set: { WE: 0 }, expect: { Q: 0 }, note: '쓰기 끝' },
+        { set: { A: 0 }, expect: { Q: 1 }, note: '0번 칸을 읽으면 앞에 쓴 1' },
+        { set: { D: 0 }, expect: { Q: 1 }, note: 'WE=0이면 D가 바뀌어도 그대로' },
+        { set: { A: 1, D: 1 }, expect: { Q: 0 }, note: '1번 칸을 읽으면 0' },
+        { set: { WE: 1 }, expect: { Q: 1 }, note: '1번 칸에 1 쓰기' },
+        { set: { WE: 0 }, expect: { Q: 1 }, note: '쓰기 끝' },
+        { set: { A: 0, D: 0 }, expect: { Q: 1 }, note: '0번 칸은 그대로 1' },
+        { set: { WE: 1 }, expect: { Q: 0 }, note: '0번 칸에 0 쓰기' },
+        { set: { WE: 0 }, expect: { Q: 0 }, note: '쓰기 끝' },
+        { set: { A: 1 }, expect: { Q: 1 }, note: '1번 칸은 그대로 1' },
+      ],
+      allowed: ['dlatch', 'mux', ...GATES1],
+    },
+    palette: ['dlatch', 'mux', ...GATES1],
+    link: { text: '메모리 탐색기', href: '#/memory' },
+    start: circuit(['A', 'D', 'WE'], ['Q'], [], [], 720),
+    solution: circuit(
+      ['A', 'D', 'WE'],
+      ['Q'],
+      [P('n0', 'not', 160, 0), P('e0', 'and', 280, 20), P('e1', 'and', 280, 200), P('c0', 'dlatch', 420, 20), P('c1', 'dlatch', 420, 180), P('m', 'mux', 580, 90)],
+      [
+        W(T('A'), 0, 'n0', 0),
+        W('n0', 0, 'e0', 0),
+        W(T('WE'), 0, 'e0', 1),
+        W(T('A'), 0, 'e1', 0),
+        W(T('WE'), 0, 'e1', 1),
+        W(T('D'), 0, 'c0', 0),
+        W('e0', 0, 'c0', 1),
+        W(T('D'), 0, 'c1', 0),
+        W('e1', 0, 'c1', 1),
+        W('c0', 0, 'm', 0),
+        W('c1', 0, 'm', 1),
+        W(T('A'), 0, 'm', 2),
+        W('m', 0, O('Q'), 0),
+      ],
+      720,
+    ),
+    hints: [
+      '일이 두 가지입니다. 쓸 때는 고른 칸의 문만 열고, 읽을 때는 고른 칸의 출력만 내보냅니다.',
+      '칸 하나는 D 래치 하나입니다. D는 두 칸에 모두 이어도 됩니다. EN이 1인 칸만 받아들이니까요.',
+      '0번 칸의 EN은 "WE이고 A가 0", 1번 칸의 EN은 "WE이고 A가 1"입니다. 작은 디코더입니다.',
+      '읽기는 멀티플렉서입니다: A가 0이면 0번 칸, 1이면 1번 칸의 Q를 내보냅니다.',
+      'EN0 = AND(NOT A, WE), EN1 = AND(A, WE); D 래치 둘; MUX(a=Q0, b=Q1, sel=A) → Q.',
     ],
   },
   {
@@ -789,6 +998,65 @@ const ch4: Exercise[] = [
     ],
   },
   {
+    kind: 'words',
+    id: 'ch4.words',
+    chapter: 4,
+    title: '명령을 워드로 직접 적기',
+    depth: 'beginner',
+    minutes: 5,
+    goal: '25 + 17을 계산해 R0에 넣고 멈추는 프로그램을 16진수 워드로 적으세요. 0410번지부터 차례로 메모리에 들어가고, CPU가 한 클록씩 실행합니다. 25를 R0에 넣는 첫 명령은 적어 두었습니다.',
+    start: '2000 0019\n',
+    table: [
+      ['2000 n', 'MOV R0, n', 'R0에 수 n을 넣음 (n은 다음 워드)'],
+      ['2200 n', 'MOV R1, n', 'R1에 수 n을 넣음 (n은 다음 워드)'],
+      ['1041', 'ADD R0, R1', 'R0 ← R0 + R1'],
+      ['1043', 'SUB R0, R1', 'R0 ← R0 − R1'],
+      ['0001', 'HALT', '멈춤'],
+    ],
+    tests: [{ regs: {}, r0: 42 }],
+    require: [{ kind: 'alu', name: 'ADD' }],
+    solution: '2000 0019\n2200 0011\n1041\n0001\n',
+    link: { text: 'CPU 관측실에서 같은 일을 신호로 보기', href: '#/cpu' },
+    hints: [
+      '할 일은 네 가지입니다: R0에 25 넣기, R1에 17 넣기, 더하기, 멈추기. 첫째는 이미 적혀 있습니다.',
+      '17을 16진수로 바꾸세요. 16이 한 번 들어가고 1이 남습니다: 0011.',
+      'MOV R1, n은 워드 두 개입니다. 2200 다음에 수를 적습니다.',
+      '마지막에 HALT(0001)가 없으면 CPU는 그 뒤의 빈 메모리를 계속 실행합니다.',
+      '2000 0019 / 2200 0011 / 1041 / 0001.',
+    ],
+  },
+  {
+    kind: 'words',
+    id: 'ch4.branch',
+    chapter: 4,
+    title: '같으면 건너뛰기',
+    depth: 'beginner',
+    minutes: 6,
+    goal: 'R0과 R1이 같으면 R0을 1로, 다르면 0으로 만드는 프로그램입니다. 조건 점프 자리(0411, 0412번지)가 비어 있습니다. 비교 결과가 "같다"이면 0416번지로 뛰도록 두 워드를 채우세요.',
+    start: '104B        ; 0410  CMP R0, R1   (빼 보고 플래그만 남김)\n0000 0000   ; 0411  여기에 조건 점프\n2000 0000   ; 0413  MOV R0, 0    (다를 때 오는 곳)\n0001        ; 0415  HALT\n2000 0001   ; 0416  MOV R0, 1    (같을 때 오는 곳)\n0001        ; 0418  HALT\n',
+    table: [
+      ['6000 n', 'JMP n', '언제나 n번지로 (PC ← n)'],
+      ['6001 n', 'JZ n', 'Z 플래그가 1이면 (같으면) n번지로'],
+      ['6002 n', 'JNZ n', 'Z 플래그가 0이면 (다르면) n번지로'],
+    ],
+    tests: [
+      { regs: { 0: 5, 1: 5 }, r0: 1 },
+      { regs: { 0: 5, 1: 7 }, r0: 0 },
+      { regs: { 0: 7, 1: 5 }, r0: 0 },
+      { regs: { 0: -1, 1: -1 }, r0: 1 },
+    ],
+    require: [{ kind: 'jmp', name: '점프' }],
+    solution: '104B        ; 0410  CMP R0, R1\n6001 0416   ; 0411  JZ 0416\n2000 0000   ; 0413  MOV R0, 0\n0001        ; 0415  HALT\n2000 0001   ; 0416  MOV R0, 1\n0001        ; 0418  HALT\n',
+    link: { text: 'CPU 관측실: 플래그와 PC', href: '#/cpu' },
+    hints: [
+      '점프는 PC를 바꾸는 명령입니다. 조건 점프는 플래그를 보고 바꿀지 말지를 정합니다.',
+      'CMP R0, R1은 R0 − R1을 계산해 봅니다. 두 수가 같으면 결과가 0이라 Z 플래그가 1이 됩니다.',
+      '"Z가 1이면 점프"는 표의 JZ, 워드로는 6001입니다.',
+      '둘째 워드는 갈 곳의 주소입니다. MOV R0, 1이 있는 곳은 0416입니다.',
+      '0000 0000을 6001 0416으로 바꾸세요.',
+    ],
+  },
+  {
     kind: 'micro',
     id: 'ch4.ld',
     chapter: 4,
@@ -866,6 +1134,60 @@ const ch5: Exercise[] = [
   },
   {
     kind: 'asm',
+    id: 'ch5.max',
+    chapter: 5,
+    title: '둘 중 큰 수',
+    depth: 'beginner',
+    minutes: 6,
+    goal: 'R1과 R2 중 큰 수를 R0에 넣고 HALT 하세요. 조건에 따라 다른 결과를 내려면 비교(CMP)와 조건 점프가 필요합니다.',
+    start: '; R0 = R1과 R2 중 큰 수\n    MOV R0, R1\n\n\ndone:\n    HALT\n',
+    tests: [
+      { regs: { 1: 3, 2: 9 }, r0: 9 },
+      { regs: { 1: 9, 2: 3 }, r0: 9 },
+      { regs: { 1: 4, 2: 4 }, r0: 4 },
+      { regs: { 1: -5, 2: 2 }, r0: 2 },
+      { regs: { 1: -5, 2: -8 }, r0: -5 },
+    ],
+    solution: '; R0 = R1과 R2 중 큰 수\n    MOV R0, R1\n    CMP R1, R2\n    JGE done\n    MOV R0, R2\ndone:\n    HALT\n',
+    link: { text: 'IDE에서 한 명령씩 따라가 보기', href: '#/ide' },
+    hints: [
+      '일단 R1이 크다고 치고 R0에 R1을 넣어 두었습니다. 틀렸을 때만 고치면 됩니다.',
+      'CMP R1, R2는 R1 − R2를 계산해 플래그만 남깁니다.',
+      'JGE done은 앞의 비교에서 왼쪽이 크거나 같으면 done으로 뜁니다 (부호 있는 비교).',
+      '뛰지 않고 내려왔다면 R2가 더 큰 것입니다. 그때 MOV R0, R2를 하세요.',
+      'CMP R1, R2 / JGE done / MOV R0, R2 를 done: 앞에 넣으세요.',
+    ],
+  },
+  {
+    kind: 'asm',
+    id: 'ch5.store',
+    chapter: 5,
+    title: '메모리에 저장하고 다시 읽기',
+    depth: 'beginner',
+    minutes: 6,
+    goal: 'R1을 메모리 3000번지에, R2를 3001번지에 저장하세요. 그다음 두 칸을 다시 읽어 더한 값을 R0에 넣고 HALT 하세요.',
+    start: '; [3000] = R1,  [3001] = R2,  R0 = 두 칸의 합\n\n\n    HALT\n',
+    tests: [
+      { regs: { 1: 13, 2: 7 }, r0: 20, memOut: { addr: 0x3000, words: [13, 7] } },
+      { regs: { 1: -4, 2: 100 }, r0: 96, memOut: { addr: 0x3000, words: [-4, 100] } },
+      { regs: { 1: 0, 2: 0 }, r0: 0, memOut: { addr: 0x3000, words: [0, 0] } },
+    ],
+    require: [
+      { kind: 'st', name: 'ST' },
+      { kind: 'ld', name: 'LD' },
+    ],
+    solution: '; [3000] = R1,  [3001] = R2,  R0 = 두 칸의 합\n    ST [0x3000], R1\n    ST [0x3001], R2\n    LD R0, [0x3000]\n    LD R3, [0x3001]\n    ADD R0, R3\n    HALT\n',
+    link: { text: '메모리 3000번지', href: '#/memory?addr=3000' },
+    hints: [
+      '레지스터에서 메모리로는 ST, 메모리에서 레지스터로는 LD입니다. 3장에서 주소를 맞추고 읽고 쓰던 일을 명령으로 합니다.',
+      '대괄호가 "이 주소의 칸"이라는 뜻입니다: ST [0x3000], R1은 3000번지에 R1을 씁니다.',
+      'LD R0, [0x3000]은 3000번지를 R0에 읽어 옵니다. 둘째 칸은 다른 레지스터(R3)로 읽으세요.',
+      'ADD는 레지스터끼리만 더합니다. 그래서 먼저 두 칸을 레지스터로 읽어야 합니다.',
+      'ST [0x3000], R1 / ST [0x3001], R2 / LD R0, [0x3000] / LD R3, [0x3001] / ADD R0, R3.',
+    ],
+  },
+  {
+    kind: 'asm',
     id: 'ch5.loop',
     chapter: 5,
     title: '1부터 n까지 더하기',
@@ -887,6 +1209,35 @@ const ch5: Exercise[] = [
       'CMP R1, 0은 R1 − 0을 계산해 플래그만 바꿉니다. 결과가 0이면 Z 플래그가 켜지고 JZ가 점프합니다.',
       '반복을 시작하기 전에 R1이 0인지 먼저 봐야 n=0일 때도 맞습니다.',
       'loop: CMP R1, 0 / JZ done / ADD R0, R1 / SUB R1, 1 / JMP loop / done: HALT.',
+    ],
+  },
+  {
+    kind: 'asm',
+    id: 'ch5.call',
+    chapter: 5,
+    title: '함수를 부르고 돌아오기',
+    depth: 'standard',
+    minutes: 7,
+    goal: 'double은 R0을 두 배로 만드는 함수입니다. double을 두 번 불러 R0 = R1 × 4를 만드세요. 함수가 부른 곳으로 돌아오게 하는 것도 여러분의 일입니다.',
+    start: '; R0 = R1 * 4   (double을 두 번 부릅니다)\n    MOV R0, R1\n\n\n    HALT\n\ndouble:             ; R0을 두 배로\n    ADD R0, R0\n',
+    tests: [
+      { regs: { 1: 5 }, r0: 20 },
+      { regs: { 1: 0 }, r0: 0 },
+      { regs: { 1: -3 }, r0: -12 },
+      { regs: { 1: 1000 }, r0: 4000 },
+    ],
+    require: [
+      { kind: 'call', name: 'CALL' },
+      { kind: 'ret', name: 'RET' },
+    ],
+    solution: '; R0 = R1 * 4   (double을 두 번 부릅니다)\n    MOV R0, R1\n    CALL double\n    CALL double\n    HALT\n\ndouble:             ; R0을 두 배로\n    ADD R0, R0\n    RET\n',
+    link: { text: 'IDE: 호출할 때 스택이 바뀌는 모습', href: '#/ide' },
+    hints: [
+      'CALL double은 돌아올 주소를 스택에 넣고 double로 뜁니다.',
+      '함수의 끝에는 돌아가라는 명령이 있어야 합니다. 없으면 CPU는 그 뒤의 메모리를 계속 실행합니다.',
+      'RET은 스택에서 주소를 꺼내 PC에 넣습니다. 그래서 두 번 불러도 각각 부른 곳 다음으로 돌아옵니다.',
+      'MOV와 HALT 사이에 CALL double을 두 번 쓰고, ADD R0, R0 아래에 RET을 쓰세요.',
+      'CALL double / CALL double / HALT … double: ADD R0, R0 / RET.',
     ],
   },
   {
@@ -1148,6 +1499,65 @@ const ch8: Exercise[] = [
       '수 사이에만 빈칸을 넣으세요. 마지막 10 뒤에는 빈칸이 없어도 됩니다.',
       '반복이 끝나면 newline()으로 줄을 바꿉니다.',
       "for i in 1..11 { print_int(i); if i < 10 { print_char(' '); } } newline();",
+    ],
+  },
+  {
+    kind: 'program',
+    id: 'ch8.calc',
+    chapter: 8,
+    title: '계산기 만들기',
+    depth: 'beginner',
+    minutes: 8,
+    name: 'mycalc',
+    goal: 'mycalc 12 + 30 처럼 부르면 답을 출력하는 계산기를 완성하세요. 덧셈은 되어 있습니다. 뺄셈, 곱셈, 나눗셈을 더하고, 0으로 나누려 하면 error를 출력하세요.',
+    start: "// mycalc A 연산자 B      예: mycalc 12 + 30\nfn main() -> int {\n    let args: [char; 40];\n    get_args(args, 40);\n\n    // \"12 + 30\" 에서 첫 수, 연산자 글자, 둘째 수를 꺼냅니다.\n    let a = atoi(args);\n    let i = index_of(args, ' ') + 1;   // 연산자가 있는 자리\n    let op = args[i];\n    let b = atoi(args + i + 1);\n\n    let r = 0;\n    if op == '+' {\n        r = a + b;\n    }\n    // 여기에 '-', '*', '/' 를 더하세요.\n\n    print_int(r);\n    newline();\n    return 0;\n}\n",
+    scenarios: [{ command: 'mycalc 12 + 30' }, { command: 'mycalc 5 - 9' }, { command: 'mycalc 7 * 6' }, { command: 'mycalc 100 / 7' }, { command: 'mycalc 1 / 0' }],
+    expects: ['12 + 30 → 42', '5 - 9 → -4', '7 * 6 → 42', '100 / 7 → 14 (몫)', '1 / 0 → error'],
+    check: (runs) =>
+      ['42', '-4', '42', '14', 'error'].map((want, i) => {
+        // return 1로 끝나면 셸이 [exit code 1]을 덧붙입니다. 프로그램이 출력한 글만 봅니다.
+        const got = tidy((runs[i]?.out ?? '').replace(/\[exit code -?\d+\]\s*$/, ''));
+        return { label: ['12 + 30', '5 - 9', '7 * 6', '100 / 7', '1 / 0'][i], ok: got === want, expected: want, actual: got || '(출력 없음)' };
+      }),
+    solution: "// mycalc A 연산자 B      예: mycalc 12 + 30\nfn main() -> int {\n    let args: [char; 40];\n    get_args(args, 40);\n\n    // \"12 + 30\" 에서 첫 수, 연산자 글자, 둘째 수를 꺼냅니다.\n    let a = atoi(args);\n    let i = index_of(args, ' ') + 1;   // 연산자가 있는 자리\n    let op = args[i];\n    let b = atoi(args + i + 1);\n\n    let r = 0;\n    if op == '+' {\n        r = a + b;\n    } else if op == '-' {\n        r = a - b;\n    } else if op == '*' {\n        r = a * b;\n    } else if op == '/' {\n        if b == 0 {\n            println(\"error\");\n            return 1;\n        }\n        r = a / b;\n    }\n\n    print_int(r);\n    newline();\n    return 0;\n}\n",
+    link: { text: '이 컴퓨터의 계산기 calc 소스', href: '#/sources?file=bin/calc.sd' },
+    hints: [
+      '덧셈의 if를 본보기로 삼으세요. 연산자 글자 op마다 할 계산이 다릅니다.',
+      'if … else if … else if 로 이으면 셋 중 맞는 하나만 실행됩니다.',
+      "op == '-' 이면 r = a - b; op == '*' 이면 r = a * b; 입니다.",
+      '나눗셈은 계산하기 전에 b가 0인지 먼저 봅니다. 0이면 println("error"); return 1; 로 끝냅니다.',
+      "else if op == '/' { if b == 0 { println(\"error\"); return 1; } r = a / b; }",
+    ],
+  },
+  {
+    kind: 'program',
+    id: 'ch8.guess',
+    chapter: 8,
+    title: '숫자 맞히기 게임 완성하기',
+    depth: 'beginner',
+    minutes: 8,
+    name: 'guess',
+    goal: '컴퓨터가 정한 수를 맞히는 게임입니다. 한 번 물어보고 끝나 버리는 반쪽 게임을 고치세요. 답이 더 크면 UP, 더 작으면 DOWN을 알려 주고 다시 묻고, 맞히면 CORRECT와 물어본 횟수를 출력하고 끝냅니다.',
+    start: '// 숫자 맞히기.   guess: 아무 수나   guess 37: 답을 37로 정함 (시험용)\nfn main() -> int {\n    let line: [char; 16];\n    get_args(line, 16);\n    let answer = atoi(line);\n    if answer == 0 {\n        answer = abs(rand() % 99) + 1;      // 1..99\n    }\n\n    let tries = 0;\n    while true {\n        print("guess (1-99): ");\n        read_line(line, 16);\n        let n = atoi(line);\n        tries += 1;\n\n        // 여기를 고치세요: 맞았는지, 더 큰지, 더 작은지에 따라 다르게.\n        break;\n    }\n    return 0;\n}\n',
+    scenarios: [
+      { command: 'guess 37', input: '50\n20\n37' },
+      { command: 'guess 5', input: '5' },
+      { command: 'guess 99', input: '1\n50\n98\n99' },
+    ],
+    expects: ['답 37에 50, 20, 37 → DOWN, UP, CORRECT 3', '답 5에 5 → CORRECT 1', '답 99에 1, 50, 98, 99 → UP, UP, UP, CORRECT 4'],
+    check: (runs) =>
+      ['DOWN UP CORRECT 3', 'CORRECT 1', 'UP UP UP CORRECT 4'].map((want, i) => {
+        const got = (runs[i]?.out.match(/UP|DOWN|CORRECT\s+\d+/g) ?? []).join(' ').replace(/\s+/g, ' ');
+        return { label: ['답 37: 50, 20, 37', '답 5: 5', '답 99: 1, 50, 98, 99'][i], ok: got === want, expected: want, actual: got || '(UP, DOWN, CORRECT가 없음)' };
+      }),
+    solution: '// 숫자 맞히기.   guess: 아무 수나   guess 37: 답을 37로 정함 (시험용)\nfn main() -> int {\n    let line: [char; 16];\n    get_args(line, 16);\n    let answer = atoi(line);\n    if answer == 0 {\n        answer = abs(rand() % 99) + 1;      // 1..99\n    }\n\n    let tries = 0;\n    while true {\n        print("guess (1-99): ");\n        read_line(line, 16);\n        let n = atoi(line);\n        tries += 1;\n\n        if n == answer {\n            print("CORRECT ");\n            print_int(tries);\n            newline();\n            break;\n        }\n        if n < answer {\n            println("UP");\n        } else {\n            println("DOWN");\n        }\n    }\n    return 0;\n}\n',
+    link: { text: '실시간 게임 serpent의 소스', href: '#/sources?file=bin/serpent.sd' },
+    hints: [
+      'while true는 끝없이 되풀이합니다. 지금은 맨 아래의 break가 한 번 만에 빠져나가게 합니다. break는 맞혔을 때만 해야 합니다.',
+      '세 경우가 있습니다: n이 answer와 같을 때, 작을 때, 클 때.',
+      '같으면 CORRECT와 tries를 출력하고 break 합니다: print("CORRECT "); print_int(tries); newline(); break;',
+      '그 아래에서 n < answer이면 답이 더 크다는 뜻이니 UP, 아니면 DOWN을 출력합니다.',
+      'if n == answer { print("CORRECT "); print_int(tries); newline(); break; } if n < answer { println("UP"); } else { println("DOWN"); }',
     ],
   },
   {

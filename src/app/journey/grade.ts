@@ -9,7 +9,7 @@ import { assemble } from '../../core/asm/assembler';
 import { build as buildSeed, formatDiagnostic } from '../../core/seed/compiler';
 import { Machine } from '../../core/machine/machine';
 import { FastCPU } from '../../core/cpu/fast';
-import { MicroCPU } from '../../core/cpu/micro';
+import { MicroCPU, type CycleRecord } from '../../core/cpu/micro';
 import { classify, MEM } from '../../core/isa/isa';
 import type { MicroOp } from '../../core/cpu/microcode';
 import { GateALU } from '../../core/logic/alu';
@@ -161,11 +161,21 @@ export interface AsmTest {
   mem?: { addr: number; words: number[] };
   /** 기대하는 R0 (16비트, 부호 없이 비교). */
   r0: number;
+  /** 멈춘 뒤 메모리에 있어야 할 값. */
+  memOut?: { addr: number; words: number[] };
+}
+
+/** 꼭 써야 하는 명령: classify 결과와 사람이 읽는 이름. */
+export interface Required {
+  kind: string;
+  name: string;
 }
 
 export interface AsmOptions {
   /** 쓰면 안 되는 명령 종류 (classify 결과, 예: 'mul'). */
   forbid?: string[];
+  /** 꼭 써야 하는 명령 (예: 함수 실습의 CALL과 RET). */
+  require?: Required[];
   maxInstructions?: number;
 }
 
@@ -191,6 +201,10 @@ export function gradeAsm(source: string, tests: AsmTest[], opts: AsmOptions = {}
     }
   }
   if (a.size === 0) problems.push('명령이 하나도 없습니다.');
+  else if (opts.require?.length) {
+    const used = new Set([...a.memory].filter(([addr]) => a.asmLines.has(addr)).map(([, w]) => classify(w) as string));
+    for (const q of opts.require) if (!used.has(q.kind)) problems.push(`이 실습에서는 ${q.name} 명령을 써야 합니다.`);
+  }
   if (problems.length) return { ...passFail([], problems, ''), errors: [], words: a.size };
   const max = opts.maxInstructions ?? 200_000;
   const cases: CaseResult[] = tests.map((t) => {
@@ -210,9 +224,66 @@ export function gradeAsm(source: string, tests: AsmTest[], opts: AsmOptions = {}
         expected: `R0=${s16(t.r0)}`,
         actual: m.state === 'fault' ? `잘못(fault): ${m.haltReason}` : `HALT에 닿지 않음 (명령 ${r.instructions.toLocaleString()}개 실행 후 멈춤)`,
       };
-    return { label, ok: m.r[0] === u16(t.r0), expected: `R0=${s16(t.r0)}`, actual: `R0=${s16(m.r[0])} (명령 ${r.instructions}개)` };
+    const mem = memoryAfter(m, t);
+    return { label, ok: m.r[0] === u16(t.r0) && mem.ok, expected: `R0=${s16(t.r0)}${mem.want}`, actual: `R0=${s16(m.r[0])}${mem.got} (명령 ${r.instructions}개)` };
   });
   return { ...passFail(cases, [], '시험'), errors: [], words: a.size };
+}
+
+/** 멈춘 뒤의 메모리를 기대 값과 비교한다 (시험에 memOut이 있을 때만). */
+function memoryAfter(m: Machine, t: AsmTest): { ok: boolean; want: string; got: string } {
+  if (!t.memOut) return { ok: true, want: '', got: '' };
+  const { addr, words } = t.memOut;
+  const at = (i: number) => m.mem[(addr + i) & 0xffff];
+  const text = (v: (i: number) => number) => words.map((_, i) => ` · [${(addr + i).toString(16).toUpperCase()}]=${s16(v(i))}`).join('');
+  return { ok: words.every((w, i) => at(i) === u16(w)), want: text((i) => words[i]), got: text(at) };
+}
+
+// ── 기계어 (16진수 워드를 직접 적기) ─────────────────────────────
+
+/** 빈칸으로 띄어 쓴 16진수 워드들. ; 뒤는 주석. */
+export function parseWords(text: string): { words: number[]; bad: string[] } {
+  const toks = text
+    .replace(/;.*$/gm, '')
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  const isWord = (t: string) => /^[0-9A-Fa-f]{4}$/.test(t);
+  return { words: toks.filter(isWord).map((t) => parseInt(t, 16)), bad: toks.filter((t) => !isWord(t)) };
+}
+
+const recText = (r: CycleRecord) => r.rtl + (r.writes.length ? '   → ' + r.writes.map((w) => `${w.dst}=${w.val.toString(16).toUpperCase().padStart(4, '0')}`).join(', ') : '');
+
+/** 워드를 0410번지부터 놓고 정밀 CPU(게이트 ALU)로 한 클록씩 실행한다. */
+export function gradeWords(text: string, tests: AsmTest[], require: Required[] = []): Grade & { trace: string[] } {
+  const { words, bad } = parseWords(text);
+  const problems = bad.map((t) => `"${t}"은(는) 워드가 아닙니다. 워드는 16진수 네 글자입니다 (예: 13은 000D).`);
+  if (!words.length && !bad.length) problems.push('워드가 하나도 없습니다.');
+  if (problems.length) return { ...passFail([], problems, ''), trace: [] };
+  const seen = new Set<string>();
+  const trace: string[] = [];
+  const cases: CaseResult[] = tests.map((t, i) => {
+    const m = new Machine(16);
+    m.reset();
+    words.forEach((w, k) => (m.mem[MEM.KERNEL_START + k] = w));
+    for (const [k, v] of Object.entries(t.regs)) m.r[+k] = u16(v);
+    m.pc = MEM.KERNEL_START;
+    m.r[7] = MEM.USER_STACK_TOP;
+    const cpu = new MicroCPU(m, (gateAlu ??= new GateALU(16)));
+    let clocks = 0;
+    while (m.state === 'running' && clocks < 2000) {
+      const r = cpu.step();
+      if (!r) break;
+      clocks++;
+      if (r.done) seen.add(classify(r.ir));
+      if (i === 0 && trace.length < 60) trace.push(recText(r));
+    }
+    const label = regList(t.regs) || '실행';
+    if (m.state !== 'halted')
+      return { label, ok: false, expected: `R0=${s16(t.r0)}`, actual: m.state === 'fault' ? `잘못(fault): ${m.haltReason}` : `HALT에 닿지 않음 (${clocks.toLocaleString()}클록 뒤에 멈춤)` };
+    return { label, ok: m.r[0] === u16(t.r0), expected: `R0=${s16(t.r0)}`, actual: `R0=${s16(m.r[0])} (${clocks}클록)` };
+  });
+  for (const q of require) if (!seen.has(q.kind)) problems.push(`실행하는 동안 ${q.name} 명령이 나오지 않았습니다.`);
+  return { ...passFail(cases, problems, '시험'), trace };
 }
 
 // ── SEED ─────────────────────────────────────────────────────────
@@ -321,7 +392,7 @@ export function gradeMicro(order: MicroOp[], setups: MicroSetup[]): Grade & { tr
     const m = machineFor(s);
     const cpu = new MicroCPU(m, (gateAlu ??= new GateALU(16)));
     const recs = cpu.runScript(order);
-    traces.push(recs.map((r) => r.rtl + (r.writes.length ? '   → ' + r.writes.map((w) => `${w.dst}=${w.val.toString(16).toUpperCase().padStart(4, '0')}`).join(', ') : '')));
+    traces.push(recs.map(recText));
     const got = stateOf(m, before);
     // 값은 모두 16진수 4자리로 (실행 기록, 시작 상태와 같은 표기), 데이터 레지스터는 괄호 안에 10진수도.
     const diffs: string[] = [];
@@ -356,6 +427,36 @@ export function gradeBits(value: number, target: number, width: number, show: (v
   const mask = width >= 16 ? 0xffff : (1 << width) - 1;
   const ok = (value & mask) === (target & mask);
   return passFail([{ label: '켠 비트들이 나타내는 값', ok, expected: show(target & mask), actual: show(value & mask) }], [], '확인');
+}
+
+const nibbles = (v: number, n: number) => v.toString(2).padStart(n, '0').replace(/(?=(?:\d{4})+$)(?!^)/g, ' ');
+
+/** 8 × 8 그림: 줄마다 1바이트를 목표와 비교한다. */
+export function gradePixels(rows: number[], target: number[]): Grade {
+  return passFail(
+    target.map((t, y) => ({ label: `${y + 1}번째 줄`, ok: (rows[y] ?? 0) === t, expected: `${nibbles(t, 8)} (${t})`, actual: `${nibbles(rows[y] ?? 0, 8)} (${rows[y] ?? 0})` })),
+    [],
+    '줄',
+  );
+}
+
+/** 게이트로 만든 메모리: 칸마다 저장된 값과 지금 읽히는 값을 본다. */
+export function gradeRam(now: { cells: number[]; addr: number; out: number }, want: Record<number, number>, read: number): Grade {
+  const cases: CaseResult[] = Object.entries(want).map(([a, v]) => ({
+    label: `${a}번 칸에 저장된 값`,
+    ok: now.cells[+a] === v,
+    expected: nibbles(v, 4),
+    actual: nibbles(now.cells[+a], 4),
+  }));
+  const spoiled = now.cells.map((v, a) => ({ a, v })).filter((c) => !(c.a in want) && c.v !== 0);
+  cases.push({ label: '나머지 칸', ok: spoiled.length === 0, expected: '모두 0000', actual: spoiled.length ? spoiled.map((c) => `${c.a}번=${nibbles(c.v, 4)}`).join(', ') : '모두 0000' });
+  cases.push({
+    label: '지금 읽고 있는 값',
+    ok: now.addr === read && now.out === want[read],
+    expected: `주소 ${nibbles(read, 3)} → ${nibbles(want[read], 4)}`,
+    actual: `주소 ${nibbles(now.addr, 3)} → ${nibbles(now.out, 4)}`,
+  });
+  return passFail(cases, [], '확인');
 }
 
 // ── DAWN 프로그램 ────────────────────────────────────────────────

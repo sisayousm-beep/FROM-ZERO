@@ -4585,6 +4585,100 @@ table.grid.jr-cases td {
   font-size: 15px;
 }
 
+/* 비트로 그린 그림 */
+.jr-pixels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 40px;
+  align-items: flex-start;
+}
+.jr-pixels p {
+  flex: 1 1 220px;
+  margin: 22px 0 0;
+}
+.jr-px {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+}
+.jr-px-row {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+.jr-px-row > i,
+.jr-px-row > button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: #fff;
+}
+.jr-px-row > button {
+  cursor: pointer;
+}
+.jr-px-row > button:hover {
+  border-color: var(--ink);
+}
+.jr-px-row > .on {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.jr-px-row > span {
+  min-width: 34px;
+  padding-left: 8px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+/* 게이트로 만든 메모리 */
+.jr-ram {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 48px;
+  align-items: flex-start;
+}
+.jr-ram-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: 360px;
+}
+.jr-ram-ctl p {
+  margin: 0;
+}
+.jr-ram-row {
+  display: grid;
+  grid-template-columns: 76px 128px auto;
+  gap: 8px;
+  align-items: center;
+}
+.jr-ram-bits {
+  display: flex;
+  gap: 4px;
+}
+.jr-ram table.jr-ram-cells {
+  width: 260px;
+}
+
+/* 기계어 직접 적기 */
+.jr-words {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.jr-words textarea.field {
+  width: 100%;
+  height: 190px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
 /* 회로 */
 .jr-circuit {
   display: grid;

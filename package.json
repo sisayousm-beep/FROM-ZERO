@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "test:e2e": "vite build && vitest run --config vitest.e2e.config.ts",
     "test:mutation": "node scripts/mutation.mjs",
-    "perf": "node scripts/perf.mjs"
+    "perf": "node scripts/perf.mjs",
+    "soak": "node scripts/soak.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

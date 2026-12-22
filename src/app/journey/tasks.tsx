@@ -12,6 +12,7 @@ import { chr, hex4, s16 } from '../lib/format';
 import { useVmStarted, vm } from '../lib/vm';
 import { MEM, REG_NAMES } from '../../core/isa/isa';
 import type { MicroOp } from '../../core/cpu/microcode';
+import { disassemble } from '../../core/asm/disassembler';
 import { ExerciseShell, type GradeView } from './ExerciseShell';
 import {
   buildOverrides,
@@ -23,21 +24,31 @@ import {
   type Exercise,
   type FsReader,
   type MicroEx,
+  type PixelEx,
   type ProgramEx,
+  type RamEx,
   type SeedEx,
   type ShellEx,
+  type WordsEx,
 } from './exercises';
-import { gradeAsm, gradeBits, gradeCircuit, gradeMicro, gradeProgram, gradeSeed, type CaseResult, type Grade } from './grade';
+import { GateRam } from './gateRam';
+import { gradeAsm, gradeBits, gradeCircuit, gradeMicro, gradePixels, gradeProgram, gradeRam, gradeSeed, gradeWords, parseWords, type CaseResult, type Grade } from './grade';
 import { passedCircuits, saveWork, useJourney } from './progress';
 
 export function ExerciseView({ ex, no }: { ex: Exercise; no: string }) {
   switch (ex.kind) {
     case 'bits':
       return <BitsTask ex={ex} no={no} />;
+    case 'pixels':
+      return <PixelsTask ex={ex} no={no} />;
     case 'circuit':
       return <CircuitTask ex={ex} no={no} />;
+    case 'ram':
+      return <RamTask ex={ex} no={no} />;
     case 'micro':
       return <MicroTask ex={ex} no={no} />;
+    case 'words':
+      return <WordsTask ex={ex} no={no} />;
     case 'asm':
       return <AsmTask ex={ex} no={no} />;
     case 'seed':
@@ -114,6 +125,236 @@ function BitsTask({ ex, no }: { ex: BitsEx; no: string }) {
           )}
         </div>
         <p className="small muted kr">{ex.width === 8 ? '아래 숫자는 그 자리의 값입니다.' : '아래 숫자는 비트 번호입니다 (오른쪽이 0번, 자리 값 1).'} 상자를 누르면 0과 1이 바뀝니다.</p>
+      </div>
+    </ExerciseShell>
+  );
+}
+
+// ── 비트로 그린 그림 ─────────────────────────────────────────────
+
+function PixelGrid({ rows, onToggle, label }: { rows: number[]; onToggle?: (y: number, bit: number) => void; label: string }) {
+  return (
+    <div className="jr-px" role="group" aria-label={label}>
+      {rows.map((r, y) => (
+        <div key={y} className="jr-px-row">
+          {[7, 6, 5, 4, 3, 2, 1, 0].map((b) => {
+            const on = (r >> b) & 1;
+            return onToggle ? (
+              <button key={b} type="button" className={on ? 'on' : ''} aria-pressed={!!on} aria-label={`${y + 1}번째 줄, 자리 값 ${1 << b}`} onClick={() => onToggle(y, b)} />
+            ) : (
+              <i key={b} className={on ? 'on' : ''} />
+            );
+          })}
+          <span className="num">{r}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PixelsTask({ ex, no }: { ex: PixelEx; no: string }) {
+  const j = useJourney();
+  const init = j.ex[ex.id]?.work;
+  const blank = () => ex.rows.map(() => 0);
+  const [rows, setRows] = useState<number[]>(() => (Array.isArray(init) && init.length === ex.rows.length && init.every((r) => Number.isInteger(r)) ? (init as number[]) : blank()));
+  useSaver(ex.id, rows);
+  return (
+    <ExerciseShell ex={ex} no={no} work={() => rows} check={() => view(gradePixels(rows, ex.rows))} reset={() => setRows(blank())} solve={() => setRows([...ex.rows])} checkNote="줄마다 1바이트를 목표와 비교합니다.">
+      <div className="jr-pixels">
+        <div>
+          <div className="label kr">목표</div>
+          <PixelGrid rows={ex.rows} label="목표 그림" />
+        </div>
+        <div>
+          <div className="label kr">여러분의 비트</div>
+          <PixelGrid rows={rows} label="점을 눌러 그리는 판" onToggle={(y, b) => setRows((rs) => rs.map((r, i) => (i === y ? r ^ (1 << b) : r)))} />
+        </div>
+        <p className="small muted kr">줄 오른쪽의 수는 그 줄 8비트를 이진수로 읽은 값입니다. 점을 누르면 비트가 바뀌고 수도 함께 바뀝니다. 이 그림 전체는 8바이트입니다.</p>
+      </div>
+    </ExerciseShell>
+  );
+}
+
+// ── 게이트로 만든 메모리 ─────────────────────────────────────────
+
+const bin = (v: number, n: number) => v.toString(2).padStart(n, '0');
+
+function RamTask({ ex, no }: { ex: RamEx; no: string }) {
+  const j = useJourney();
+  const init = j.ex[ex.id]?.work;
+  const [ram, setRam] = useState(() => new GateRam(Array.isArray(init) ? (init as number[]) : []));
+  const [addr, setAddr] = useState(0);
+  const [data, setData] = useState(0);
+  const [we, setWe] = useState(0);
+  const [, setVer] = useState(0);
+  ram.set(addr, data, we);
+  const cells = ram.cells();
+  useSaver(ex.id, useMemo(() => cells, [cells.join()])); // eslint-disable-line react-hooks/exhaustive-deps
+  const row = (label: string, v: number, n: number, set: (f: (x: number) => number) => void) => (
+    <div className="jr-ram-row">
+      <span className="kr small">{label}</span>
+      <span className="jr-ram-bits">
+        {Array.from({ length: n }, (_, i) => n - 1 - i).map((b) => (
+          <Bit key={b} v={(v >> b) & 1} onClick={() => set((x) => x ^ (1 << b))} title={`${label} ${b}번 비트`} />
+        ))}
+      </span>
+      <span className="num small muted">{n > 1 ? `= ${v}` : ''}</span>
+    </div>
+  );
+  return (
+    <ExerciseShell
+      ex={ex}
+      no={no}
+      work={() => cells}
+      check={() => {
+        ram.set(addr, data, we);
+        return view(gradeRam({ cells: ram.cells(), addr, out: ram.out }, ex.cells, ex.read));
+      }}
+      reset={() => {
+        setRam(new GateRam());
+        setAddr(0);
+        setData(0);
+        setWe(0);
+      }}
+      solve={() => {
+        const r = new GateRam();
+        for (const [a, v] of Object.entries(ex.cells)) {
+          r.set(+a, v, 1);
+          r.pulse();
+        }
+        setRam(r);
+        setAddr(ex.read);
+        setWe(0);
+      }}
+      checkNote="칸마다 저장된 값을 회로의 플립플롭에서 읽어 봅니다."
+    >
+      <div className="jr-ram">
+        <div className="jr-ram-ctl">
+          {row('주소', addr, 3, setAddr)}
+          {row('데이터', data, 4, setData)}
+          {row('WE (쓰기)', we, 1, setWe)}
+          <button
+            className="btn"
+            onClick={() => {
+              ram.set(addr, data, we);
+              ram.pulse();
+              setVer((x) => x + 1);
+            }}
+          >
+            클록 한 번
+          </button>
+          <div className="jr-readout">
+            <span className="kr">출력 (지금 주소의 값)</span>
+            <b className="num">{bin(ram.out, 4)}</b>
+          </div>
+          <p className="small muted kr">NAND {ram.gates.toLocaleString()}개로 된 회로를 시뮬레이션합니다. 표의 값은 회로 안 플립플롭의 출력입니다.</p>
+        </div>
+        <table className="grid jr-ram-cells">
+          <thead>
+            <tr>
+              <th className="kr">주소</th>
+              <th className="kr">저장된 값</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cells.map((v, a) => (
+              <tr key={a} className={a === addr ? 'hl' : ''}>
+                <td className="num">
+                  {bin(a, 3)} ({a}번)
+                </td>
+                <td className="num">{bin(v, 4)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </ExerciseShell>
+  );
+}
+
+// ── 기계어 직접 적기 ─────────────────────────────────────────────
+
+function WordsTask({ ex, no }: { ex: WordsEx; no: string }) {
+  const [text, setText] = useCode(ex);
+  const { words } = parseWords(text);
+  const lines = words.length ? disassemble((a) => words[a - MEM.KERNEL_START] ?? 0, MEM.KERNEL_START, words.length).filter((l) => l.addr < MEM.KERNEL_START + words.length) : [];
+  const regs = (r: Record<number, number>) =>
+    Object.entries(r)
+      .map(([k, v]) => `R${k}=${s16(v)}`)
+      .join(' ');
+  return (
+    <ExerciseShell
+      ex={ex}
+      no={no}
+      wide
+      work={() => text}
+      check={() => {
+        const g = gradeWords(text, ex.tests, ex.require);
+        return {
+          ...view(g),
+          extra: g.trace.length ? (
+            <div className="jr-trace">
+              <div className="label kr">정밀 CPU가 한 일 (첫 번째 시험, 한 줄 = 한 클록, 값은 16진수)</div>
+              <ol className="num">
+                {g.trace.map((t, i) => (
+                  <li key={i}>{t}</li>
+                ))}
+              </ol>
+            </div>
+          ) : undefined,
+        };
+      }}
+      reset={() => setText(ex.start)}
+      solve={() => setText(ex.solution)}
+      checkNote={`워드를 0410번지부터 넣고 정밀 CPU로 실행합니다. 시험 ${ex.tests.length}가지.`}
+    >
+      <div className="jr-code">
+        <div className="jr-words">
+          <textarea className="field num" spellCheck={false} rows={8} value={text} onChange={(e) => setText(e.target.value)} aria-label="16진수 워드" />
+          <div className="label kr">CPU가 읽는 뜻 (역어셈블러)</div>
+          <table className="grid">
+            <tbody>
+              {lines.map((l) => (
+                <tr key={l.addr}>
+                  <td className="num muted">{hex4(l.addr)}</td>
+                  <td className="num">{l.words.map(hex4).join(' ')}</td>
+                  <td className="num">{l.text}</td>
+                </tr>
+              ))}
+              {!lines.length && (
+                <tr>
+                  <td className="small muted kr">아직 워드가 없습니다.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="jr-tests">
+          <div className="label kr">쓸 수 있는 명령 (뒤의 수는 16진수 네 글자)</div>
+          <table className="grid">
+            <tbody>
+              {ex.table.map(([w, name, what]) => (
+                <tr key={w}>
+                  <td className="num">{w}</td>
+                  <td className="num">{name}</td>
+                  <td className="kr small">{what}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="label kr">시험</div>
+          <table className="grid">
+            <tbody>
+              {ex.tests.map((t, i) => (
+                <tr key={i}>
+                  <td className="num">{regs(t.regs) || '실행'}</td>
+                  <td className="num">→ R0={s16(t.r0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="small muted kr">워드는 빈칸이나 줄바꿈으로 띄어 씁니다. ; 뒤는 설명이라 메모리에 들어가지 않습니다.</p>
+        </div>
       </div>
     </ExerciseShell>
   );
@@ -560,7 +801,7 @@ function AsmTask({ ex, no }: { ex: AsmEx; no: string }) {
       wide
       work={() => code}
       check={() => {
-        const g = gradeAsm(code, ex.tests, { forbid: ex.forbid });
+        const g = gradeAsm(code, ex.tests, { forbid: ex.forbid, require: ex.require });
         setErrs(g.errors.map((e) => e.line));
         return { ...view(g), summary: g.summary + (g.words ? ` 기계어 ${g.words}워드.` : '') };
       }}
@@ -579,11 +820,15 @@ function AsmTask({ ex, no }: { ex: AsmEx; no: string }) {
               {ex.tests.map((t, i) => (
                 <tr key={i}>
                   <td className="num">{regs(t.regs)}</td>
-                  <td className="num">→ R0={s16(t.r0)}</td>
+                  <td className="num">
+                    → R0={s16(t.r0)}
+                    {t.memOut?.words.map((w, k) => ` [${hex4(t.memOut!.addr + k)}]=${s16(w)}`)}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {ex.require && <p className="small kr">꼭 써야 하는 명령: {ex.require.map((r) => r.name).join(', ')}</p>}
           {ex.forbid && <p className="small kr">쓰면 안 되는 명령: {ex.forbid.map((f) => f.toUpperCase()).join(', ')}</p>}
           <p className="small muted kr">줄 맨 앞의 이름: 은 레이블, ; 뒤는 주석입니다. 명령 목록은 IDE의 ISA 표에 있습니다.</p>
         </div>
@@ -732,7 +977,7 @@ function ProgramTask({ ex, no }: { ex: ProgramEx; no: string }) {
               <li key={i}>
                 {'> '}
                 {s.command}
-                {s.input !== undefined && <span className="muted kr"> (그다음 키보드로: {s.input})</span>}
+                {s.input !== undefined && <span className="muted kr"> (그다음 키보드로: {s.input.split('\n').join(' ↵ ')})</span>}
               </li>
             ))}
           </ul>

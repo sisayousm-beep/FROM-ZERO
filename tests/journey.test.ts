@@ -14,11 +14,15 @@ import {
   type CircuitEx,
   type FsReader,
   type MicroEx,
+  type PixelEx,
   type ProgramEx,
+  type RamEx,
   type SeedEx,
   type ShellEx,
+  type WordsEx,
 } from '../src/app/journey/exercises';
-import { gradeAsm, gradeBits, gradeCircuit, gradeMicro, gradeProgram, gradeSeed } from '../src/app/journey/grade';
+import { gradeAsm, gradeBits, gradeCircuit, gradeMicro, gradePixels, gradeProgram, gradeRam, gradeSeed, gradeWords } from '../src/app/journey/grade';
+import { GateRam } from '../src/app/journey/gateRam';
 import { instantiate, PART_DEFS, type Circuit } from '../src/app/lib/lab';
 import { GateALU } from '../src/core/logic/alu';
 import { ALUOP, type FullAdderFn } from '../src/core/logic/chips';
@@ -74,6 +78,75 @@ describe('bits', () => {
       expect(gradeBits(e.target, e.target, e.width, String).ok, e.id).toBe(true);
       expect(gradeBits(e.target ^ 1, e.target, e.width, String).ok, e.id).toBe(false);
     }
+  });
+});
+
+describe('pictures from bits', () => {
+  it('the picture passes, an empty or almost right one fails and names the row', () => {
+    const e = ex<PixelEx>('ch0.pixels');
+    expect(gradePixels(e.rows, e.rows).ok).toBe(true);
+    expect(gradePixels([], e.rows).ok).toBe(false);
+    const g = gradePixels(e.rows.map((r, y) => (y === 2 ? r ^ 1 : r)), e.rows);
+    expect(g.cases.filter((c) => !c.ok)).toEqual([{ label: '3번째 줄', ok: false, expected: '1010 0101 (165)', actual: '1010 0100 (164)' }]);
+  });
+});
+
+describe('memory made of gates', () => {
+  const e = ex<RamEx>('ch3.ram');
+  const write = (r: GateRam, a: number, v: number) => (r.set(a, v, 1), r.pulse());
+  const now = (r: GateRam, addr: number) => (r.set(addr, 0, 0), { cells: r.cells(), addr, out: r.out });
+
+  it('two writes and one read pass; a fresh memory does not', () => {
+    const r = new GateRam();
+    expect(r.gates).toBe(611);
+    expect(gradeRam(now(r, 5), e.cells, e.read).ok).toBe(false);
+    for (const [a, v] of Object.entries(e.cells)) write(r, +a, v);
+    expect(gradeRam(now(r, e.read), e.cells, e.read).ok).toBe(true);
+    // right contents, but still looking at another address
+    const g = gradeRam(now(r, 2), e.cells, e.read);
+    expect(g.cases.filter((c) => !c.ok).map((c) => c.label)).toEqual(['지금 읽고 있는 값']);
+  });
+
+  it('nothing is stored without WE or without a clock, and a forgotten address overwrites the first cell', () => {
+    const r = new GateRam();
+    r.set(5, 0b1010, 0);
+    r.pulse();
+    r.set(5, 0b1010, 1);
+    expect(r.cells()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    write(r, 5, 0b1010);
+    write(r, 5, 0b0110);
+    const g = gradeRam(now(r, 5), e.cells, e.read);
+    expect(g.ok).toBe(false);
+    expect(g.cases[0]).toMatchObject({ ok: false });
+  });
+
+  it('stored values come back when the exercise is opened again', () => {
+    expect(new GateRam([1, 2, 3, 4, 5, 6, 7, 8]).cells()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+});
+
+describe('machine words typed by hand', () => {
+  it.each((of('words') as WordsEx[]).map((e) => [e.id, e] as const))('%s: reference passes on the precise CPU, start fails', (_id, e) => {
+    const g = gradeWords(e.solution, e.tests, e.require);
+    expect(g.ok, [...g.problems, ...g.cases.map((c) => c.label + ' ' + c.actual)].join('; ')).toBe(true);
+    expect(g.trace[0]).toMatch(/^MAR ← PC/);
+    expect(gradeWords(e.start, e.tests, e.require).ok).toBe(false);
+  });
+
+  it('a wrong word, a missing HALT and an answer without adding are told apart', () => {
+    const e = ex<WordsEx>('ch4.words');
+    expect(gradeWords('2000 0019 2200 17 1041 0001', e.tests, e.require).problems[0]).toMatch(/"17"/);
+    expect(gradeWords('2000 0019 2200 0011 1041', e.tests, e.require).cases[0].actual).toMatch(/HALT/);
+    expect(gradeWords('2000 0019 2200 0017 1041 0001', e.tests, e.require).cases[0].actual).toMatch(/R0=48/); // 17 read as hexadecimal
+    const direct = gradeWords('2000 002A 0001', e.tests, e.require);
+    expect(direct.ok).toBe(false);
+    expect(direct.problems[0]).toMatch(/ADD/);
+  });
+
+  it('the opposite condition fails every case', () => {
+    const e = ex<WordsEx>('ch4.branch');
+    const g = gradeWords(e.solution.replace('6001', '6002'), e.tests, e.require);
+    expect(g.cases.every((c) => !c.ok)).toBe(true);
   });
 });
 
@@ -272,9 +345,9 @@ describe('micro-operations', () => {
 
 describe('assembly', () => {
   it.each((of('asm') as AsmEx[]).map((e) => [e.id, e] as const))('%s: reference passes, start fails', (_id, e) => {
-    const g = gradeAsm(e.solution, e.tests, { forbid: e.forbid });
+    const g = gradeAsm(e.solution, e.tests, { forbid: e.forbid, require: e.require });
     expect(g.ok, [...g.problems, ...g.cases.filter((c) => !c.ok).map((c) => c.label + ' ' + c.actual)].join('; ')).toBe(true);
-    expect(gradeAsm(e.start, e.tests, { forbid: e.forbid }).ok).toBe(false);
+    expect(gradeAsm(e.start, e.tests, { forbid: e.forbid, require: e.require }).ok).toBe(false);
   });
 
   it('MUL is refused in the multiply exercise even though the answer is right', () => {
@@ -282,6 +355,27 @@ describe('assembly', () => {
     const g = gradeAsm('    MOV R0, R1\n    MUL R0, R2\n    HALT\n', e.tests, { forbid: e.forbid });
     expect(g.ok).toBe(false);
     expect(g.problems[0]).toMatch(/MUL/);
+  });
+
+  it('the store exercise looks at memory: the right sum alone does not pass', () => {
+    const e = ex<AsmEx>('ch5.store');
+    const o = { require: e.require };
+    expect(gradeAsm('    MOV R0, R1\n    ADD R0, R2\n    HALT\n', e.tests, o).problems.join()).toMatch(/ST .*LD /);
+    const swapped = gradeAsm(e.solution.replace('[0x3000], R1', '[0x3000], R2').replace('[0x3001], R2', '[0x3001], R1'), e.tests, o);
+    expect(swapped.cases[0]).toMatchObject({ ok: false });
+    expect(swapped.cases[0].actual).toContain('[3000]=7');
+  });
+
+  it('a function without RET runs on and never comes back', () => {
+    const e = ex<AsmEx>('ch5.call');
+    const g = gradeAsm(e.solution.replace('    RET\n', ''), e.tests, { maxInstructions: 5000 });
+    expect(g.ok).toBe(false);
+  });
+
+  it('comparing the wrong way round picks the smaller number', () => {
+    const e = ex<AsmEx>('ch5.max');
+    const g = gradeAsm(e.solution.replace('JGE', 'JLT'), e.tests);
+    expect(g.cases.filter((c) => c.ok).map((c) => c.label)).toEqual(['R1=4 R2=4']);
   });
 
   it('a loop that never ends is stopped and reported', () => {
@@ -357,6 +451,19 @@ describe('operating system and programs', () => {
     const g = gradeProgram(fake, e.name, e.scenarios, e.check);
     expect(g.ok).toBe(false);
     expect(g.cases.find((c) => c.label.startsWith('CPU'))!.ok).toBe(false);
+  });
+
+  it('the calculator must look at the divisor first', () => {
+    const e = ex<ProgramEx>('ch8.calc');
+    const g = gradeProgram(e.solution.replace('if b == 0', 'if b == 12345'), e.name, e.scenarios, e.check);
+    expect(g.cases.filter((c) => !c.ok).map((c) => c.label)).toEqual(['1 / 0']);
+  });
+
+  it('a guessing game with UP and DOWN swapped fails and shows what it said', () => {
+    const e = ex<ProgramEx>('ch8.guess');
+    const g = gradeProgram(e.solution.replace('n < answer', 'n > answer'), e.name, e.scenarios, e.check);
+    expect(g.cases[0]).toMatchObject({ ok: false, expected: 'DOWN UP CORRECT 3', actual: 'UP DOWN CORRECT 3' });
+    expect(g.cases[1].ok).toBe(true);
   });
 
   it('almost-right output fails with the exact difference', () => {
