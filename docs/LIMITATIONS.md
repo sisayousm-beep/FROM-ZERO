@@ -84,8 +84,9 @@ functions that are never called.
   on the engines and compares the results with the cases of that exercise. A
   solution that passes those cases is accepted even if it would fail
   untested inputs.
-- Progress is stored only in this browser (`localStorage`); there are no
-  accounts and no way to move progress to another browser.
+- Progress is stored in this browser (`localStorage`); there are no accounts.
+  It moves to another browser only through a file the learner exports and
+  imports by hand. IDE files and the virtual disk are not in that file.
 
 ## The app
 

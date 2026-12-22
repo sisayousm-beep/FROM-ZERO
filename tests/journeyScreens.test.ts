@@ -12,7 +12,10 @@ import {
   chapterProgress,
   getJourney,
   markChapter,
+  exportJourney,
+  importJourney,
   markSeen,
+  parseJourney,
   markSolutionShown,
   recordAttempt,
   resetAll,
@@ -120,6 +123,20 @@ describe('journey progress', () => {
     expect(getJourney().ex[id]).toMatchObject({ attempts: 2, passed: true, solutionShown: true, passedWork: 13 });
     resetAll();
     expect(getJourney().ex[id]).toBeUndefined();
+  });
+
+  it('exported progress can be imported again; other files are refused', () => {
+    resetAll();
+    const id = exercisesOf(0, 'beginner')[0].id;
+    recordAttempt(id, true, 13);
+    const file = exportJourney();
+    resetAll();
+    importJourney(parseJourney(file)!);
+    expect(getJourney().ex[id]).toMatchObject({ attempts: 1, passed: true, passedWork: 13 });
+    for (const bad of ['', 'null', '[]', '{"v":2,"ex":{},"seen":{}}', '{"v":1,"ex":[],"seen":{}}', '{"v":1,"ex":{"ch0.13":null},"seen":{}}']) {
+      expect(parseJourney(bad), bad).toBeNull();
+    }
+    resetAll();
   });
 
   it('time estimates add up per chapter', () => {

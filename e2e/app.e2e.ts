@@ -190,6 +190,24 @@ describe('the app in a browser', () => {
     expect(problems).toEqual([]);
   });
 
+  it('Journey: progress is exported to a file and imported after it was cleared', async () => {
+    const page = await open('/journey/0?sec=practice');
+    const ex = page.locator('[id="ex-ch0.13"]');
+    for (const bit of [3, 2, 0]) await ex.locator(`[title^="${bit}번 비트"]`).click();
+    await ex.getByRole('button', { name: '확인하기' }).click();
+    await ex.locator('.jr-result').getByText('통과했습니다.').waitFor({ timeout: 10_000 });
+    await page.goto(BASE + '#/journey');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '내보내기' }).click()]);
+    const file = await download.path();
+    const passed = () => page.evaluate(() => JSON.parse(localStorage.getItem('fz.journey.v1') ?? '{}').ex?.['ch0.13']?.passed);
+    await page.getByRole('button', { name: '진행 상황 모두 지우기' }).click();
+    expect(await passed()).toBeUndefined();
+    await page.locator('input[type="file"]').setInputFiles(file);
+    await page.getByText('가져왔습니다.').waitFor();
+    expect(await passed()).toBe(true);
+    expect(problems).toEqual([]);
+  });
+
   it('a narrow window (760 px) does not scroll sideways on the main screens', async () => {
     const page = await open('/', { width: 760, height: 900 });
     for (const r of ['/', '/journey', '/journey/3', '/lab', '/computer', '/trace']) {

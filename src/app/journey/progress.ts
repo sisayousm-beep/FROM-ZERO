@@ -36,14 +36,26 @@ export interface JourneyState {
 const KEY = 'fz.journey.v1';
 const fresh = (): JourneyState => ({ v: 1, depth: 'beginner', seen: {}, ex: {} });
 
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+
+/** 저장된 글(localStorage나 내보낸 파일)을 읽는다. 진행 상황이 아니면 null. */
+export function parseJourney(text: string): JourneyState | null {
+  try {
+    const j = JSON.parse(text) as JourneyState;
+    if (!isRecord(j) || j.v !== 1 || !isRecord(j.ex) || !isRecord(j.seen)) return null;
+    if (!Object.values(j.ex).every((e) => isRecord(e) && typeof e.attempts === 'number' && typeof e.hints === 'number')) return null;
+    if (j.last !== undefined && !(isRecord(j.last) && CHAPTERS[j.last.chapter])) delete j.last;
+    if (!['beginner', 'standard', 'advanced'].includes(j.depth)) j.depth = 'beginner';
+    return j;
+  } catch {
+    return null;
+  }
+}
+
 function load(): JourneyState {
   try {
     const s = localStorage.getItem(KEY);
-    if (!s) return fresh();
-    const j = JSON.parse(s) as JourneyState;
-    if (j.v !== 1 || typeof j.ex !== 'object' || typeof j.seen !== 'object') return fresh();
-    if (!['beginner', 'standard', 'advanced'].includes(j.depth)) j.depth = 'beginner';
-    return j;
+    return (s && parseJourney(s)) || fresh();
   } catch {
     return fresh();
   }
@@ -132,6 +144,14 @@ export function markSolutionShown(id: string): void {
 
 export function resetExercise(id: string): void {
   patchEx(id, (e) => ({ ...e, work: undefined }));
+}
+
+/** 내보내기 파일의 내용. */
+export const exportJourney = (): string => JSON.stringify(state, null, 2);
+
+/** 지금의 진행 상황을 파일에서 읽은 것으로 바꾼다. */
+export function importJourney(next: JourneyState): void {
+  update(() => next);
 }
 
 export function resetAll(): void {

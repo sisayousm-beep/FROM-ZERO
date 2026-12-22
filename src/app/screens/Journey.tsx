@@ -11,6 +11,9 @@ import { CHAPTERS, DEPTHS, EXERCISES, exercisesOf } from '../journey/exercises';
 import { TERMS, type Term } from '../journey/glossary';
 import {
   chapterProgress,
+  exportJourney,
+  importJourney,
+  parseJourney,
   markChapter,
   resetAll,
   SECTION_KINDS,
@@ -225,12 +228,65 @@ function Overview() {
           <ul className="prose kr jr-honest">
             <li>남은 시간은 글의 양과 실습 수로 정한 예상치입니다. 사람이 실제로 걸린 시간을 잰 값이 아닙니다.</li>
             <li>이 과정은 아직 실제 초심자를 대상으로 한 사용자 테스트를 거치지 않았습니다. 설명이 어렵거나 막히는 곳이 있을 수 있습니다.</li>
-            <li>진행 상황은 이 브라우저(localStorage)에만 저장되고 어디로도 보내지 않습니다.</li>
+            <li>진행 상황은 이 브라우저(localStorage)에 자동으로 저장되고 어디로도 보내지 않습니다.</li>
           </ul>
+        </section>
+        <section>
+          <h2 className="kr">진행 상황 옮기기</h2>
+          <p className="prose kr">
+            파일로 내보내 두면 사이트 데이터를 지운 뒤에도, 다른 기기나 브라우저에서도 가져와 이어 할 수 있습니다. 파일에는 본 구역, 실습 기록, 만든 회로와 코드가 들어갑니다. IDE의 파일과 가상 컴퓨터의
+            디스크는 들어가지 않습니다.
+          </p>
+          <ProgressFile />
           <ResetAll />
         </section>
       </div>
     </div>
+  );
+}
+
+function ProgressFile() {
+  const [message, setMessage] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([exportJourney()], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `from-zero-progress-${new Date().toLocaleDateString('sv')}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setMessage(`${a.download} 파일로 내보냈습니다.`);
+  };
+  const open = async (file: File) => {
+    const next = parseJourney(await file.text());
+    if (!next) return setMessage('FROM ZERO의 진행 상황 파일이 아닙니다. 아무것도 바꾸지 않았습니다.');
+    if (!confirm('이 브라우저의 진행 상황을 파일의 내용으로 바꿀까요? 지금 기록은 사라집니다.')) return;
+    importJourney(next);
+    setMessage('가져왔습니다.');
+  };
+  return (
+    <p className="small">
+      <button className="btn small" onClick={save}>
+        내보내기
+      </button>{' '}
+      <button className="btn small" onClick={() => input.current?.click()}>
+        가져오기
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void open(file);
+        }}
+      />{' '}
+      <span className="kr" role="status">
+        {message}
+      </span>
+    </p>
   );
 }
 
