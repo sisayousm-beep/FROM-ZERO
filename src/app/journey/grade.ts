@@ -501,13 +501,27 @@ export function gradeProgram(
   const boot = vm.boot();
   if (!/> $/.test(boot)) return { ...passFail([], ['컴퓨터가 셸까지 켜지지 않았습니다.'], ''), errors: [], words: image.length, ...none, image, vm };
   const runs: ProgramRun[] = [];
+  const problems: string[] = [];
   for (const sc of scenarios) {
     vm.take();
     vm.type(sc.command + '\n');
     if (sc.input !== undefined) {
-      // 프로그램이 키보드를 기다릴 때까지 돌린다 (CPU가 WAIT으로 쉬는 상태)
-      for (let i = 0; i < 40 && !(vm.m.state === 'waiting' && vm.m.dev.kbdBuf.length === 0 && i > 0); i++) vm.runFor(500_000);
-      vm.type(sc.input + '\n');
+      const lines = sc.input.split('\n');
+      let read = 0;
+      for (const line of lines) {
+        // 프로그램이 키보드를 기다릴 때까지 돌린다 (CPU가 WAIT으로 쉬는 상태)
+        for (let i = 0; i < 40 && !(vm.m.state === 'waiting' && vm.m.dev.kbdBuf.length === 0 && i > 0); i++) vm.runFor(500_000);
+        // 벌써 셸로 돌아왔다면 더 읽지 않는다. 이때 글을 치면 셸이 명령으로 실행해 버린다
+        if (/\/[^\s>]*> $/.test(vm.serial)) break;
+        vm.type(line + '\n');
+        read++;
+      }
+      if (read < lines.length && !problems.length)
+        problems.push(
+          read === 0
+            ? `'${sc.command}'이(가) 키보드 입력을 읽지 않고 끝났습니다. read_line으로 한 줄을 읽으세요.`
+            : `'${sc.command}'이(가) 입력 ${lines.length}줄 가운데 ${read}줄만 읽고 끝났습니다. 더 물어보아야 할 때 끝나 버리지 않는지 보세요.`,
+        );
     }
     const raw = vm.untilPrompt(40_000_000);
     const finished = /> $/.test(raw);
@@ -521,7 +535,7 @@ export function gradeProgram(
   }
   const cases = check(runs, vm);
   const stuck = runs.find((r) => !r.finished);
-  const problems = stuck ? [`'${stuck.scenario.command}'이(가) 끝나지 않아 셸로 돌아오지 않았습니다 (반복문이 끝나는지 확인하세요).`] : [];
+  if (stuck) problems.push(`'${stuck.scenario.command}'이(가) 끝나지 않아 셸로 돌아오지 않았습니다 (반복문이 끝나는지 확인하세요).`);
   return { ...passFail(cases, problems, '확인'), errors: [], words: image.length, image, runs, screen: vm.screen(), vm };
 }
 

@@ -466,6 +466,18 @@ describe('operating system and programs', () => {
     expect(g.cases[1].ok).toBe(true);
   });
 
+  it('a program that never reads the keyboard is told so; the input does not end up in the shell', () => {
+    const e = ex<ProgramEx>('ch8.rev');
+    const g = gradeProgram(e.start, e.name, e.scenarios, e.check);
+    expect(g.problems).toEqual(["'rev'이(가) 키보드 입력을 읽지 않고 끝났습니다. read_line으로 한 줄을 읽으세요."]);
+    expect(g.cases.map((c) => c.actual)).toEqual(['(출력 없음)', '(출력 없음)', '(출력 없음)']);
+    // the half-finished game reads one guess and stops; the rest is not typed into the shell
+    const e2 = ex<ProgramEx>('ch8.guess');
+    const g2 = gradeProgram(e2.start, e2.name, e2.scenarios, e2.check);
+    expect(g2.problems[0]).toMatch(/3줄 가운데 1줄만/);
+    expect(g2.runs[0].out).not.toMatch(/command not found/);
+  });
+
   it('almost-right output fails with the exact difference', () => {
     const e = ex<ProgramEx>('ch8.count');
     const g = gradeProgram('fn main() -> int {\n    for i in 1..10 { print_int(i); print_char(\' \'); }\n    return 0;\n}\n', e.name, e.scenarios, e.check);

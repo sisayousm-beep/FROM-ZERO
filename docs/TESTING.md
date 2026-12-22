@@ -22,6 +22,10 @@ npm run perf             # performance measurements (see PERFORMANCE.md)
 ```
 
 ```bash
+npm run soak -- 60       # load time, game frame rate, memory and a run of 60 minutes
+```
+
+```bash
 npm run typecheck        # TypeScript, strict
 ```
 
@@ -31,7 +35,7 @@ The browser tests need Playwright and its Chromium
 
 ## The unit and integration suites
 
-The last full run passed 279 tests in 18 files.
+The last full run passed 307 tests in 18 files.
 
 | File | Tests | Layer | What it checks |
 |---|---|---|---|
@@ -49,7 +53,7 @@ The last full run passed 279 tests in 18 files.
 | `trace.test.ts` | 5 | L6→L0 | the `13 + 7` trace: tokens, tree, generated code, every instruction recorded clock by clock, the gate ALU adds 13 and 7 with the right carries, the 15 NANDs of a full adder, the result 20 in its stack slot |
 | `memMap.test.ts` | 4 | L7 | the Memory screen's map of the running system covers all 65,536 words without gaps or overlaps; live boundaries come from the machine |
 | `sources.test.ts` | 6 | L5–L8 | every symbol of every image is defined in a listed source; code + data add up to each image; addresses and sizes agree with the assembler |
-| `journey.test.ts` | 75 | education | every Journey exercise: its reference solution passes the grader, which runs it on the real engines, and the empty starting state does not; typical wrong answers fail with cases that say what went wrong; circuits a learner built really replace the reference chips in later exercises |
+| `journey.test.ts` | 103 | education | every Journey exercise: its reference solution passes the grader, which runs it on the real engines, and the empty starting state does not; typical wrong answers fail with cases that say what went wrong; the RAM of chapter 3 is the 611-NAND circuit; circuits a learner built really replace the reference chips in later exercises |
 | `journeyScreens.test.ts` | 7 | education | every glossary term is introduced in its chapter or an earlier one; every link resolves; visited and completed are counted separately; time estimates add up |
 | `docs.test.ts` | 12 | docs | the tables in these documents (instruction forms and cycle counts, conditions, ports, memory map, vectors, NAND counts per chip, system calls, shell commands, programs, keywords, targets) are generated from the code and must match it |
 | `mutation.test.ts` | 12 | all | fault injection in process (below) |
@@ -142,7 +146,22 @@ text-screen memory, and checks that every full adder in the trace of
 `100 + 55` shows the bits of this addition. When all twelve pass it writes
 what each step observed to [results/demo.md](results/demo.md).
 
-The last run of all three files passed 21 tests (8 + 1 + 12).
+`e2e/journey.e2e.ts` goes through the whole course like one learner: chapters
+0 to 8 in order at the deepest level, all 45 sections, all 44 exercises. Each
+exercise is first checked untouched, which must fail and show a reason; then
+the five hints are opened one at a time; then the exercise is done and must
+pass. Seven exercises are done by hand (clicking bits, dots and memory
+switches, wiring a gate, typing words, code and shell commands), the others
+with the button that inserts the answer. It writes
+[results/journey.md](results/journey.md).
+
+The last run of all four files passed 22 tests (8 + 1 + 12 + 1).
+
+`npm run soak -- 60` (`scripts/soak.mjs`) is not part of the test run. It
+measures load time, game frame rate and memory, and keeps one virtual
+computer busy for the given number of minutes; every round checks 100!, a
+file written and read back, and both games. The last result is in
+[results/soak.md](results/soak.md).
 
 ## What is not tested
 

@@ -73,10 +73,11 @@ functions that are never called.
 
 - **No test with real beginners was done.** The chapters, hints and exercises
   were written and checked by their author and by automated tests (every
-  reference solution passes its grader, typical wrong answers fail). Whether
-  a beginner can follow them, how long they really take, and where learners
-  get stuck is not known. The time estimates per chapter are the author's
-  estimates, not measurements.
+  reference solution passes its grader, typical wrong answers fail, and the
+  whole course was walked in order in a browser). Whether a beginner can
+  follow them, how long they really take, and where learners get stuck is not
+  known. The time estimates per chapter are the author's estimates, not
+  measurements.
 - The content is in Korean, with English terms next to the Korean ones. There
   is no English version.
 - Grading looks only at behaviour: it runs the learner's circuit or program

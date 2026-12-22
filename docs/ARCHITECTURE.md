@@ -128,4 +128,5 @@ tests                     unit, integration, differential and fault-injection te
 e2e                       browser tests (Playwright against the production build)
 perf                      performance measurements
 scripts/mutation.mjs      runs the whole test suite once per injected fault
+scripts/soak.mjs          load time, game frame rate, memory and a long run in the browser
 ```

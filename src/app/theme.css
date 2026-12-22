@@ -4890,6 +4890,9 @@ table.grid.jr-tt td {
   margin-top: 12px;
   align-items: start;
 }
+.jr-run-side > .small > .label {
+  text-transform: none;
+}
 .jr-run-side {
   display: flex;
   flex-direction: column;
