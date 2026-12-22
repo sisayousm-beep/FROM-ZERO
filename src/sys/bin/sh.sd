@@ -532,9 +532,35 @@ fn cmd_mem() {
     color(15);
 }
 
-fn print_uptime(t: int) {
-    let secs = (t as uint) / 60;
-    let mins = secs / 60;
+// 32비트 수 hi × 65536 + lo를 십진수로 쓴다. 16비트 나눗셈만 있으므로 8비트씩 나눈다
+fn print_u32(hi: uint, lo: uint) {
+    let buf: [char; 10];
+    let i = 0;
+    while i == 0 || hi > 0 || lo > 0 {
+        let r = (hi % 10) * 256 + (lo >> 8);
+        hi = hi / 10;
+        let q = r / 10;
+        r = (r % 10) * 256 + (lo & 255);
+        lo = q * 256 + r / 10;
+        buf[i] = '0' + r % 10;
+        i += 1;
+    }
+    while i > 0 {
+        i -= 1;
+        putc(buf[i]);
+    }
+}
+
+fn print_uptime() {
+    let hi = __sys(SYS_TICKS, 1, 0, 0) as uint;
+    let t = ticks() as uint;
+    if __sys(SYS_TICKS, 1, 0, 0) as uint != hi {    // 두 번 읽는 사이에 한 바퀴 돌았다
+        hi += 1;
+        t = ticks() as uint;
+    }
+    // 65,536틱 = 18분 12초 16틱
+    let secs = hi * 12 + t % 3600 / 60 + (hi * 16 + t % 60) / 60;
+    let mins = hi * 18 + t / 3600 + secs / 60;
     secs = secs % 60;
     if mins > 0 {
         print_uint(mins);
@@ -542,7 +568,7 @@ fn print_uptime(t: int) {
     }
     print_uint(secs);
     print(" s (");
-    print_uint(t as uint);
+    print_u32(hi, t);
     print(" timer ticks at 60 Hz)");
 }
 
@@ -568,7 +594,7 @@ fn cmd_sysinfo() {
     print_int(s[22]);
     println(" stopped by faults");
     print("  uptime    ");
-    print_uptime(s[14]);
+    print_uptime();
     newline();
     print("  disk      ");
     print_int(s[12]);
@@ -716,7 +742,7 @@ fn execute() {
         cmd_sysinfo();
     } else if streq(cmd, "uptime") {
         print("up ");
-        print_uptime(ticks());
+        print_uptime();
         newline();
     } else if streq(cmd, "history") {
         cmd_history();

@@ -243,6 +243,18 @@ describe('protection and control', () => {
     const expected = (c2 - c1) / (8333 * 16);
     expect(Math.abs(t2 - t1 - expected)).toBeLessThanOrEqual(2);
   });
+
+  it('uptime stays right after 65,536 ticks (18.2 minutes), where a 16-bit counter wraps', () => {
+    const vm = booted();
+    for (const target of [70_000, 140_000]) {
+      vm.runFor(70_000 * 8333 * 16);
+      const m = /up (\d+) min (\d+) s \((\d+) timer ticks/.exec(vm.cmd('uptime'))!;
+      const ticks = Number(m[3]);
+      expect(ticks).toBeGreaterThan(target);
+      expect(Math.abs(ticks - vm.m.cycles / (8333 * 16))).toBeLessThan(120); // the timer starts late in the boot
+      expect(Number(m[1]) * 60 + Number(m[2])).toBe(Math.floor(ticks / 60));
+    }
+  });
 });
 
 describe('games', () => {

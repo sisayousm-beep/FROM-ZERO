@@ -2,13 +2,14 @@
 
 Every number in this document was measured. None is an estimate. The numbers
 belong to the machine they were measured on, so each result file starts with
-its environment. The summary below is from the runs of 2026-12-21. Rerunning
+its environment. The summary below is from the runs of 2026-12-21 and 22. Rerunning
 the commands rewrites the result files, which are the authoritative copies:
 
 | Command | Measures | Result file |
 |---|---|---|
 | `npm run perf` | the engines: one bundled script (perf/bench.ts) run in plain Node and in headless Chromium | [results/performance.md](results/performance.md) |
 | `npm run test:e2e` | the app: the Home screen's self-check and the virtual computer, in headless Chromium | [results/performance-browser.md](results/performance-browser.md) |
+| `npm run soak -- 60` | loading, game frame rate, memory and a long run (60 = minutes), in headless Chromium | [results/soak.md](results/soak.md) |
 
 **Machine for all runs:** a cloud container with an Intel Xeon processor
 (2.1 GHz, 4 logical CPUs), 16 GiB RAM, Linux 6.18, no GPU. Node v22.23.5
@@ -64,18 +65,18 @@ busy the whole second (no `WAIT`) are counted. The program was `fact 300`.
 
 | Setting | Clock (median of busy windows) | Instructions per second | Screen frames per second | Host CPU used |
 |---|---|---|---|---|
-| 8 MHz (fast CPU, paced) | **8.00 MHz** (4 windows, all 8.00) | 1.27 M | 57 | 5 % |
-| 정밀 실행 (precise CPU) | **22.5 kHz** (18.9 k – 22.7 k) | 3.5 k | 45 | 80 % |
+| 8 MHz (fast CPU, paced) | **8.00 MHz** (4 windows, 8.00 M – 8.00 M) | 1.27 M | 56 | 5 % |
+| 정밀 실행 (precise CPU) | **22.2 kHz** (21.7 k – 22.9 k) | 3.5 k | 44 | 81 % |
 
 - The 8 MHz setting holds 8 MHz while a program computes. The browser test
   fails if it is off by more than 5 %.
-- In the worker, the precise CPU runs at about 22.5 kHz, roughly 350 times
+- In the worker, the precise CPU runs at about 22.2 kHz, roughly 360 times
   slower than the real-time 8 MHz. Each instruction can be watched as it
   executes, but a program like `fact 300` would take more than half an hour
   this way. The machine state is shared, so the user can switch back to fast
   mode at any time.
 - At 최대 (unpaced) the machine runs as fast as the fast CPU can. `fact 300`
-  took 0.51–0.55 s of wall time from pressing Enter until the page showed the
+  took 0.50–0.56 s of wall time from pressing Enter until the page showed the
   shell again. Inside the machine it takes about 0.16 s; the rest is the page:
   typing, frames and the 100 ms reading interval of the test. While the
   machine waits for input at this setting, it skips to its next timer tick, so
@@ -85,13 +86,33 @@ busy the whole second (no `WAIT`) are counted. The program was `fact 300`.
   virtual time (가상 시간 클록) and cycles actually executed (실행한 클록/초).
 
 In the page itself, the Home screen's self-check measured: build the system
-318 ms, boot to the prompt 53 ms, and 2,000 gate-ALU operations at about
-17,900 per second.
+324 ms, boot to the prompt 56 ms, and 2,000 gate-ALU operations at about
+17,575 per second.
+
+## Loading, games, memory and a long run
+
+`npm run soak -- 22` (`scripts/soak.mjs`) serves the build with gzip, loads it
+with an empty cache, then keeps one virtual computer busy at the 8 MHz setting.
+Every number is in [results/soak.md](results/soak.md). Other tests ran on the
+same machine during the long run.
+
+| What | Measured |
+|---|---|
+| Home screen, empty cache | first content after 164 ms, 680 KB transferred |
+| Computer screen, empty cache | shell prompt after 2.0 s, including compiling the whole system |
+| Computer screen on an emulated slow network (1.6 Mbit/s, 150 ms) with a 4 times slower main thread | shell prompt after 6.0 s |
+| serpent | 59.0 screen updates per second, Z16 busy 4.9 % of the time |
+| bricks | 58.0 screen updates per second, Z16 busy 9.9 % of the time |
+| Memory of the browser's renderer process (page and worker) | 224 MiB at the start, 196 MiB after 22.2 minutes |
+| Long run | 24 rounds in 22.2 minutes, all results correct, no errors in the console; 60.007 timer ticks per second (nominal 60). `uptime` was wrong after 18.2 minutes: a defect this run found, since fixed |
+
+The 4 times slower main thread does not slow the worker that runs the virtual
+computer, so that row does not predict the time on a slow PC.
 
 ## Not measured
 
-- Memory use of the page and the worker.
-- Loading time over a network: all measurements served the build locally.
+- Loading over a real network: the slow-network loads above are Chromium's
+  own emulation.
 - Other browsers (Firefox, Safari), phones, and slower or faster computers.
-- The time a user waits for each screen to appear. The browser test only
-  checks that every screen opens.
+- The time a user waits for each screen to appear, apart from the home screen
+  and the Computer. The browser test only checks that every screen opens.

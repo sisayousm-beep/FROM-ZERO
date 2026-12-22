@@ -60,7 +60,7 @@ error code instead of reaching kernel memory.
 | 3 | SYS_WRITE | print n characters from a buffer |
 | 4 | SYS_POLL_KEY | next character, or −1 if none (does not wait) |
 | 5 | SYS_KEYS | bit set of the keys held down |
-| 6 | SYS_TICKS | timer ticks since boot (60 per second) |
+| 6 | SYS_TICKS | timer ticks since boot (60 per second); R1 = 1 returns the upper 16 bits of the 32-bit count |
 | 7 | SYS_OPEN | open a file (read / write / append) |
 | 8 | SYS_CLOSE | close a file |
 | 9 | SYS_READ | read words from a file |
@@ -150,7 +150,7 @@ arrow keys walk through the history.
 <!-- gen:os-programs -->
 | Program | Kind | What it is | Source lines |
 |---|---|---|---|
-| /bin/sh | system | 셸: 명령을 읽고 실행합니다 | 803 |
+| /bin/sh | system | 셸: 명령을 읽고 실행합니다 | 829 |
 | /bin/hello | app | 첫 프로그램: 인사와 인자 출력 | 25 |
 | /bin/calc | app | 계산기: 식을 읽어 계산 (재귀 하향 파서) | 331 |
 | /bin/fib | app | 피보나치 수 (큰 수 덧셈) | 120 |

@@ -117,10 +117,14 @@ fn set_display(mode: int) {
 
 // ── 타이머 ────────────────────────────────────────────────────
 let k_ticks: int = 0;
+let k_ticks_hi: int = 0;            // k_ticks가 한 바퀴(65,536틱, 18.2분) 돌 때마다 1 늘어난다
 
 interrupt fn irq_timer() {
     __out(P_INT_ACK, IRQ_TIMER);
     k_ticks += 1;
+    if k_ticks == 0 {
+        k_ticks_hi += 1;
+    }
 }
 
 // 8 MHz에서 60 Hz: 8,000,000 / 60 / 16 ≈ 8333 (주기 단위는 16사이클)

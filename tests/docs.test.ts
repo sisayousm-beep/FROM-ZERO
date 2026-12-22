@@ -214,7 +214,7 @@ const SYS_TEXT: Record<string, string> = {
   WRITE: 'print n characters from a buffer',
   POLL_KEY: 'next character, or −1 if none (does not wait)',
   KEYS: 'bit set of the keys held down',
-  TICKS: 'timer ticks since boot (60 per second)',
+  TICKS: 'timer ticks since boot (60 per second); R1 = 1 returns the upper 16 bits of the 32-bit count',
   OPEN: 'open a file (read / write / append)',
   CLOSE: 'close a file',
   READ: 'read words from a file',

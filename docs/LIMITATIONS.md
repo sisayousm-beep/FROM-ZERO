@@ -62,7 +62,7 @@ functions that are never called.
 
 ## Speed
 
-- Precise mode runs at about 22.5 kHz in the browser, about 350 times slower
+- Precise mode runs at about 22.2 kHz in the browser, about 360 times slower
   than the machine's nominal 8 MHz ([PERFORMANCE.md](PERFORMANCE.md)). It is
   for watching instructions, not for running programs.
 - At the unpaced 최대 setting, a waiting machine skips to its next timer tick,

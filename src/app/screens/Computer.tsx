@@ -257,7 +257,7 @@ export default function Computer() {
                 <span>{(f.stats.busy * 100).toFixed(1)}%</span>
                 <span>호스트(브라우저) CPU 사용</span>
                 <span>{(f.stats.load * 100).toFixed(0)}%</span>
-                <span>타이머 틱 (60 Hz)</span>
+                <span title="타이머 장치의 16비트 레지스터입니다. 65,536틱(18.2분)마다 0으로 돌아갑니다. 셸의 uptime은 커널이 32비트로 세므로 돌아가지 않습니다.">타이머 틱 (60 Hz)</span>
                 <span>{fmtInt(f.stats.timerTicks)}</span>
                 <span>시스템 호출</span>
                 <span>{fmtInt(f.kernel.syscalls)}</span>

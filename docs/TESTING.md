@@ -35,7 +35,7 @@ The browser tests need Playwright and its Chromium
 
 ## The unit and integration suites
 
-The last full run passed 307 tests in 18 files.
+The last full run passed 308 tests in 18 files.
 
 | File | Tests | Layer | What it checks |
 |---|---|---|---|
@@ -49,7 +49,7 @@ The last full run passed 307 tests in 18 files.
 | `compiler.test.ts` | 48 | L6 | tokens and positions; precedence; syntax, type and import errors (several at once, in Korean); warnings; programs that run on the CPU: the flagship line, random arithmetic against 16-bit reference semantics for `int` and `uint`, strength reduction, control flow, functions and (mutual) recursion, register spilling, short-circuit evaluation, arrays, pointers, structs, strings and the standard library, function pointers, globals, casts, keyboard input, interrupt functions and inline assembly, division by zero; the same behaviour with constant folding and the peephole optimizer switched off; the precise and fast CPUs agree on a compiled program |
 | `examples.test.ts` | 8 | L6 | the IDE's example programs compile and print or compute what they should |
 | `bench.test.ts` | 4 | L5–L7 | the debugger: breakpoints in a recursive function, the call stack, watches, step over and step out, an assembly program, booting the whole system with an edited kernel |
-| `os.test.ts` | 16 | L7–L8 | boots the real disk image and types into its keyboard (see [OS.md](OS.md#how-dawn-is-tested)): boot, file system, programs, protection, Ctrl+C, the timer, both games, and the precise and fast CPUs agreeing after running the shell |
+| `os.test.ts` | 17 | L7–L8 | boots the real disk image and types into its keyboard (see [OS.md](OS.md#how-dawn-is-tested)): boot, file system, programs, protection, Ctrl+C, the timer and `uptime` past the wrap of its 16-bit counter, both games, and the precise and fast CPUs agreeing after running the shell |
 | `trace.test.ts` | 5 | L6→L0 | the `13 + 7` trace: tokens, tree, generated code, every instruction recorded clock by clock, the gate ALU adds 13 and 7 with the right carries, the 15 NANDs of a full adder, the result 20 in its stack slot |
 | `memMap.test.ts` | 4 | L7 | the Memory screen's map of the running system covers all 65,536 words without gaps or overlaps; live boundaries come from the machine |
 | `sources.test.ts` | 6 | L5–L8 | every symbol of every image is defined in a listed source; code + data add up to each image; addresses and sizes agree with the assembler |

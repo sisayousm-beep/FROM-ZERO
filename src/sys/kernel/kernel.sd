@@ -410,7 +410,11 @@ fn sys_keys(a: int, b: int, c: int) -> int {
     return keys();
 }
 
+// a = 1이면 32비트 틱 수의 위쪽 워드, 아니면 아래쪽 워드
 fn sys_ticks(a: int, b: int, c: int) -> int {
+    if a == 1 {
+        return k_ticks_hi;
+    }
     return k_ticks;
 }
 

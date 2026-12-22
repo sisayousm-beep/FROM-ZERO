@@ -1,6 +1,6 @@
 # 시연 12단계 — 브라우저에서 실제로 실행한 기록
 
-`npx vitest run --config vitest.e2e.config.ts e2e/demo.e2e.ts`가 2026-12-22 13:47 UTC에 만든 파일입니다.
+`npx vitest run --config vitest.e2e.config.ts e2e/demo.e2e.ts`가 2026-12-22 13:53 UTC에 만든 파일입니다.
 환경: headless Chromium 158.0.8127.88 (Playwright), Node v22.23.5, Intel(R) Xeon(R) Processor @ 2.10GHz × 4, Linux 6.18.44-fc-v4990.
 
 각 단계는 사람이 하듯이 화면을 누르고, 코드를 입력하고, 가상 컴퓨터의 키보드로 명령을 쳐서 진행했습니다.
@@ -89,7 +89,7 @@ fn main() {
 }
 ```
 
-- 컴파일: ✓ 673워드 · 22.9 ms (라이브러리 포함)
+- 컴파일: ✓ 673워드 · 14.9 ms (라이브러리 포함)
 - ▶ 실행 → 직렬 포트 출력 `sum of squares = 385`
 
 ## 7. 컴파일 과정과 기계어를 확인한다
@@ -104,11 +104,11 @@ fn main() {
 - 기계어, 소스 3줄 `return x * x;`: 042B | 3381 0002 | LD R1, [FP + 2]
 - 기계어, 소스 3줄 `return x * x;`: 042D | 104F | MUL R0, R1
 - MUL 워드의 비트 구성 (화면 아래 상자): 042D MUL R0, R1 0001 ALU 000 R0 001 R1 001111 MUL (ALU 기능)
-- 빌드: 어휘 분석 0.00 ms 57 토큰 구문 분석 6.20 ms 3 모듈 의미 분석 1.00 ms 52 함수 코드 생성 10.70 ms 483 줄 어셈블 4.90 ms 673 워드
+- 빌드: 어휘 분석 0.00 ms 57 토큰 구문 분석 3.20 ms 3 모듈 의미 분석 1.00 ms 52 함수 코드 생성 6.90 ms 483 줄 어셈블 3.70 ms 673 워드
 
 ## 8. 가상 컴퓨터를 부팅한다
 
-가상 컴퓨터 `#/computer`를 열자 페이지가 부트 ROM·커널·프로그램을 소스에서 만들고, 전원을 넣은 CPU가 부트 ROM부터 실행했습니다. 셸 프롬프트까지 실제 시간 2.5초 (빌드 포함, 8 MHz).
+가상 컴퓨터 `#/computer`를 열자 페이지가 부트 ROM·커널·프로그램을 소스에서 만들고, 전원을 넣은 CPU가 부트 ROM부터 실행했습니다. 셸 프롬프트까지 실제 시간 2.2초 (빌드 포함, 8 MHz).
 
 부팅이 끝난 화면 (화면 글자 메모리를 그대로 옮긴 것):
 
@@ -121,16 +121,16 @@ ALU    SELF-TEST 6/6 OK
 MEMORY 55K WORDS (0400-DFFF) OK
 DISK   2048 BLOCKS x 256 WORDS
 VOLUME FROMZERO
-KERNEL ............ 12091 WORDS AT 0410
-       CHECKSUM 58A8 OK
+KERNEL ............ 12113 WORDS AT 0410
+       CHECKSUM 1023 OK
 JUMP   0410
 
 DAWN kernel 1.0  (written in SEED, running on the Z16 CPU)
- ok memory: kernel 0410-334A, data 334B-440A, heap to 5400, stack 5400-5FFF
+ ok memory: kernel 0410-3360, data 3361-4420, heap to 5400, stack 5400-5FFF
  ok interrupt vector table at 0400: 16 vectors (syscall 5, timer 8, keyboard 9)
  ok timer: 60 Hz (period 8333 x 16 cycles)
  ok keyboard: interrupt driven, 64-key buffer, Ctrl+C stops a program
- ok disk: 2048 blocks, DawnFS mounted, 1292 blocks free
+ ok disk: 2048 blocks, DawnFS mounted, 1286 blocks free
  ok system calls: 38 (user programs run in user mode at 6000-DFFF)
 
 DAWN OS 1.0
@@ -139,7 +139,7 @@ Your files are in /home; programs are in /bin; sources are in /src.
 /home>
 ```
 
-- 그때의 측정값: 실행한 명령 1,292,195, 클록 8,388,000, 실행한 프로그램 1, 실행 중인 프로그램 /bin/sh
+- 그때의 측정값: 실행한 명령 1,297,067, 클록 8,118,400, 실행한 프로그램 1, 실행 중인 프로그램 /bin/sh
 
 ## 9. 자체 운영체제에서 파일을 생성하고 저장한다
 
@@ -166,8 +166,8 @@ written in edit, saved by DAWN
 /home>
 ```
 
-- 디스크 패널: "모든 변경 저장됨 · 마지막 저장 오후 1:47:06" — 바뀐 디스크 블록이 IndexedDB에 저장됨
-- 페이지를 새로 고친 뒤 다시 부팅: "disk restored from IndexedDB (saved 2026. 12. 22. 오후 1:47:06)", `cat memo.txt`가 같은 두 줄을 출력
+- 디스크 패널: "모든 변경 저장됨 · 마지막 저장 오후 1:52:53" — 바뀐 디스크 블록이 IndexedDB에 저장됨
+- 페이지를 새로 고친 뒤 다시 부팅: "disk restored from IndexedDB (saved 2026. 12. 22. 오후 1:52:53)", `cat memo.txt`가 같은 두 줄을 출력
 
 ## 10. 자체 운영체제에서 게임을 실행하고 플레이한다
 
@@ -188,16 +188,16 @@ written in edit, saved by DAWN
           #                                                          #
           #                                                          #
           #                                                          #
+          #                                     *                    #
           #                                                          #
           #                                                          #
           #                                                          #
           #                                                          #
           #                                                          #
           #                                                          #
+          #              o                                           #
+          #              oo>                                         #
           #                                                          #
-          #                                                          #
-          #              ooo>                                        #
-          #     *                                                    #
           #                                                          #
           #                                                          #
           #                                                          #
@@ -210,13 +210,13 @@ written in edit, saved by DAWN
 
 게임이 도는 동안 가상 컴퓨터 화면 오른쪽 패널을 읽었습니다.
 
-- 실행 중인 프로그램 /bin/serpent, CPU 모드 커널 (kernel), 다음 명령 `153B  DI`
-- 1.2초 사이: 시스템 호출 259 → 520, 타이머 틱 119 → 206, 실행한 명령 1,648,745 → 1,732,155
-- Z16 사용률 (WAIT 제외) 4.5%: 게임은 대부분의 시간을 다음 타이머 틱을 기다리며(WAIT) 보냄. 실행한 클록/초 357.7 kHz, 명령/초 54.1 k
-- 메모리 창을 뱀 머리가 있는 줄의 글자 화면 메모리 F500에 맞춤: 머리 '>'는 워드 2E3E (배경색·글자색·문자 코드 0x3E), 방금 쓰인 워드 F519=0720, F51C=0A6F, F51D=2E3E
+- 실행 중인 프로그램 /bin/serpent, CPU 모드 커널 (kernel), 다음 명령 `1550  DI`
+- 1.2초 사이: 시스템 호출 235 → 496, 타이머 틱 112 → 199, 실행한 명령 1,646,086 → 1,729,757
+- Z16 사용률 (WAIT 제외) 4.5%: 게임은 대부분의 시간을 다음 타이머 틱을 기다리며(WAIT) 보냄. 실행한 클록/초 359.8 kHz, 명령/초 54.5 k
+- 메모리 창을 뱀 머리가 있는 줄의 글자 화면 메모리 F500에 맞춤: 머리 '>'는 워드 2E3E (배경색·글자색·문자 코드 0x3E), 방금 쓰인 워드 F51B=0A6F, F51C=2E3E
 - "프로그램 6000": 0x6000의 첫 워드 5A50 = 실행 파일 머리말의 마법 수 (커널이 /bin/serpent를 여기에 적재함)
 - 프로그램 메모리 6,913 / 32,768워드 (21.1%): 코드·데이터 3,416, 전역 변수 3,480 (배열 grid·body_x·body_y 3 × 1,160워드 포함), 힙 0, 스택 17워드
-- 레지스터 패널: R0 00C4 196 · R1 00C4 196 · R2 0000 0 · R3 0000 0 · R4 0015 21 · R5 0000 0 · FP 5FDB 24539 · SP 5FDB 24539 · PC 153B kernel FLAGS Z C N V IE U USP DFEF · KSP 5FDB · 사용 중인 SP는 CPU 모드에 따라 바뀝니다
+- 레지스터 패널: R0 00BE 190 · R1 00BE 190 · R2 0000 0 · R3 0000 0 · R4 0014 20 · R5 0000 0 · FP 5FDB 24539 · SP 5FDB 24539 · PC 1550 kernel FLAGS Z C N V IE U USP DFEF · KSP 5FDB · 사용 중인 SP는 CPU 모드에 따라 바뀝니다
 - 키보드 패널: KBD_KEYS 0000 · 최근 입력 코드: o(111) .(46) t(116) x(120) t(116) ENTER(10) s(115) e(101) r(114) p(112) e(101) n(110) t(116) ENTER(10) DOWN(129) RIGHT(131)
 - Esc → 게임이 끝나고 `serpent: final score 0, best 0`, 셸 프롬프트로 돌아옴
 

@@ -229,7 +229,15 @@ const FACT = fact.toString();
 
 const rounds = [];
 const t0 = Date.now();
-const tick0 = num((await readStats())['타이머 틱 (60 Hz)']);
+// The page shows the device's 16-bit tick register, which wraps every 65,536 ticks
+// (18.2 minutes): add up the differences between readings, each less than one turn.
+let lastTick = num((await readStats())['타이머 틱 (60 Hz)']);
+let tickTotal = 0;
+const addTicks = (now) => {
+  tickTotal += (now - lastTick + 65536) % 65536;
+  lastTick = now;
+  return tickTotal;
+};
 const mem0 = await memory();
 const errorsAt = () => errors.length;
 console.log('soak', MINUTES, 'min; memory at start', mem0);
@@ -247,7 +255,7 @@ while (Date.now() - t0 < MINUTES * 60_000) {
     r.bricks = await play('bricks', 'Enter', ['Space', 'ArrowLeft', 'ArrowRight', 'ArrowRight', 'ArrowLeft'], 400, 20_000);
     r.mem = await memory();
     const s = await readStats();
-    r.ticks = num(s['타이머 틱 (60 Hz)']);
+    r.ticks = addTicks(num(s['타이머 틱 (60 Hz)']));
     r.at = Date.now() - t0;
     r.faults = s['프로그램 오류'];
     r.ok = true;
@@ -261,7 +269,7 @@ while (Date.now() - t0 < MINUTES * 60_000) {
 }
 const wall = (Date.now() - t0) / 1000;
 const sEnd = await readStats();
-const ticks = num(sEnd['타이머 틱 (60 Hz)']) - tick0;
+const ticks = addTicks(num(sEnd['타이머 틱 (60 Hz)']));
 let uptime = '-';
 if (!failure) {
   await command('clear');
