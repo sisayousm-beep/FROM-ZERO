@@ -52,7 +52,7 @@ FROM ZERO는 NAND 게이트에서 시작해 CPU, 언어, 운영체제, 게임까
 |---|---|---|
 | 단위·통합 테스트 (`npm test`) | 18개 파일, 308개 모두 통과 | [TESTING.md](TESTING.md) |
 | 브라우저 테스트 (`npm run test:e2e`) | 4개 파일, 22개 모두 통과 | [TESTING.md](TESTING.md) |
-| 결함 주입 (`npm run test:mutation`) | 10가지 결함을 하나씩 넣었을 때 모두 테스트가 찾아냄. 결함이 없으면 모두 통과 | [results/mutation.md](results/mutation.md) |
+| 결함 주입 (`npm run test:mutation`) | 10가지 결함을 하나씩 넣었을 때 모두 테스트가 찾아냄. 결함이 없으면 모두 통과. 이 실행 뒤에 채점 안내와 커널 틱 카운터를 고쳤고, 고친 코드로는 단위 테스트와 브라우저 테스트 전체만 다시 돌림 | [results/mutation.md](results/mutation.md) |
 | 정밀 CPU와 고속 CPU 비교 | 무작위 프로그램 1,200개에서 레지스터, 메모리, 클록 수가 모두 같음 | `tests/differential.test.ts` |
 | 학습 과정 전체 | 0장부터 8장까지 순서대로, 45개 구역과 실습 44개를 브라우저에서 실행. 모두 통과, 콘솔 오류 0 | [results/journey.md](results/journey.md) |
 | 12단계 시연 | 모두 통과 | [results/demo.md](results/demo.md) |
