@@ -11,6 +11,7 @@ const Ide = lazy(() => import('./screens/Ide'));
 const Computer = lazy(() => import('./screens/Computer'));
 const Trace = lazy(() => import('./screens/Trace'));
 const Sources = lazy(() => import('./screens/Sources'));
+const AutosaveBanner = lazy(() => import('./journey/AutosaveBanner'));
 
 interface NavItem {
   path: string;
@@ -102,6 +103,9 @@ export function App() {
           </div>
         </div>
       </header>
+      <Suspense fallback={null}>
+        <AutosaveBanner />
+      </Suspense>
       <main className="page" id="page">
         <Suspense fallback={<div className="page-inner muted">불러오는 중…</div>}>
           <Screen path={route.path} />

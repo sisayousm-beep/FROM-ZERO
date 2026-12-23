@@ -208,6 +208,38 @@ describe('the app in a browser', () => {
     expect(problems).toEqual([]);
   });
 
+  it('Journey: progress is written to the chosen file by itself, and read back from it', async () => {
+    const page = await open('/journey/0?sec=practice');
+    // The system file dialogs cannot be driven from a test: hand out a file in the browser's private storage instead.
+    await page.addInitScript(() => {
+      const file = async () => (await navigator.storage.getDirectory()).getFileHandle('p.json', { create: true });
+      Object.assign(window, { showSaveFilePicker: file, showOpenFilePicker: async () => [await file()] });
+      Object.assign(FileSystemFileHandle.prototype, { queryPermission: async () => 'granted', requestPermission: async () => 'granted' });
+    });
+    await page.goto(BASE + '#/journey');
+    await page.reload();
+    const inFile = () =>
+      page.evaluate(async () => {
+        const h = await (await navigator.storage.getDirectory()).getFileHandle('p.json', { create: true });
+        return JSON.parse((await (await h.getFile()).text()) || '{}').ex?.['ch0.13'];
+      });
+    await page.getByRole('button', { name: '새 파일에 자동 저장' }).click();
+    await page.getByText('자동 저장 중').waitFor();
+    await page.goto(BASE + '#/journey/0?sec=practice');
+    const ex = page.locator('[id="ex-ch0.13"]');
+    for (const bit of [3, 2, 0]) await ex.locator(`[title^="${bit}번 비트"]`).click();
+    await ex.getByRole('button', { name: '확인하기' }).click();
+    await expect.poll(async () => (await inFile())?.passed).toBe(true);
+    // The browser's own copy is lost; the chosen file brings it back.
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fz.journey.v1') ?? '{}').ex?.['ch0.13']?.passed))
+      .toBe(true);
+    expect((await inFile()).passed).toBe(true);
+    expect(problems).toEqual([]);
+  });
+
   it('a narrow window (760 px) does not scroll sideways on the main screens', async () => {
     const page = await open('/', { width: 760, height: 900 });
     for (const r of ['/', '/journey', '/journey/3', '/lab', '/computer', '/trace']) {

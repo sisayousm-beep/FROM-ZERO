@@ -85,8 +85,10 @@ functions that are never called.
   solution that passes those cases is accepted even if it would fail
   untested inputs.
 - Progress is stored in this browser (`localStorage`); there are no accounts.
-  It moves to another browser only through a file the learner exports and
-  imports by hand. IDE files and the virtual disk are not in that file.
+  It moves to another browser through a file: exported and imported by hand,
+  or, in desktop Chrome and Edge, written automatically to a file the learner
+  picks once (after reopening the browser the learner may have to allow it
+  again). IDE files and the virtual disk are not in that file.
 
 ## The app
 

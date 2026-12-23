@@ -15,6 +15,7 @@ import {
   exportJourney,
   importJourney,
   markSeen,
+  mergeJourney,
   parseJourney,
   markSolutionShown,
   recordAttempt,
@@ -137,6 +138,19 @@ describe('journey progress', () => {
       expect(parseJourney(bad), bad).toBeNull();
     }
     resetAll();
+  });
+
+  it('merging with the autosave file keeps what either side did; a reset is not undone', () => {
+    const a = { v: 1 as const, depth: 'advanced' as const, started: 10, seen: { 'ch0.why': 20 }, ex: { x: { attempts: 1, hints: 2, work: 1 } } };
+    const b = { v: 1 as const, depth: 'beginner' as const, started: 5, seen: { 'ch0.why': 15, 'ch1.why': 30 }, ex: { x: { attempts: 3, hints: 0, work: 2, passed: true, passedAt: 40, passedWork: 2 }, y: { attempts: 1, hints: 0 } } };
+    const m = mergeJourney(a, b, true);
+    expect(m).toMatchObject({ depth: 'advanced', started: 5, seen: { 'ch0.why': 15, 'ch1.why': 30 } });
+    expect(m.ex.x).toMatchObject({ attempts: 3, hints: 2, work: 2, passed: true, passedAt: 40, passedWork: 2 });
+    expect(m.ex.y).toBeDefined();
+    const wiped = { v: 1 as const, depth: 'beginner' as const, seen: {}, ex: {}, resetAt: 100 };
+    expect(mergeJourney(wiped, b, true).ex).toEqual({});
+    expect(mergeJourney(b, wiped, true).ex).toEqual({});
+    expect(mergeJourney(wiped, b, false).ex.x).toBeDefined(); // picking a file by hand never drops it
   });
 
   it('time estimates add up per chapter', () => {

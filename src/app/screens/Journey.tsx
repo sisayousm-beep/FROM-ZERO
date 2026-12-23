@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { useRoute } from '../router';
+import { AutosaveControls } from '../journey/AutosaveBanner';
 import { CHAPTERS, DEPTHS, EXERCISES, exercisesOf } from '../journey/exercises';
 import { TERMS, type Term } from '../journey/glossary';
 import {
@@ -237,6 +238,7 @@ function Overview() {
             파일로 내보내 두면 사이트 데이터를 지운 뒤에도, 다른 기기나 브라우저에서도 가져와 이어 할 수 있습니다. 파일에는 본 구역, 실습 기록, 만든 회로와 코드가 들어갑니다. IDE의 파일과 가상 컴퓨터의
             디스크는 들어가지 않습니다.
           </p>
+          <AutosaveControls />
           <ProgressFile />
           <ResetAll />
         </section>

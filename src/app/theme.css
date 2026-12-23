@@ -72,9 +72,13 @@ textarea {
 }
 
 /* ── layout ─────────────────────────────────────────────────────── */
+.app > .page {
+  grid-row: 3;
+}
+
 .app {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto 1fr;
   grid-template-columns: minmax(0, 1fr);
   height: 100%;
 }
@@ -5056,4 +5060,13 @@ table.grid.jr-tt td {
 }
 .vm-mirror {
   white-space: pre;
+}
+
+.autosave-banner {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border-bottom: 1px solid currentColor;
 }

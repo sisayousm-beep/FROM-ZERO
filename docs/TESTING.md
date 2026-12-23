@@ -35,7 +35,7 @@ The browser tests need Playwright and its Chromium
 
 ## The unit and integration suites
 
-The last full run passed 309 tests in 18 files.
+The last full run passed 310 tests in 18 files.
 
 | File | Tests | Layer | What it checks |
 |---|---|---|---|
@@ -54,7 +54,7 @@ The last full run passed 309 tests in 18 files.
 | `memMap.test.ts` | 4 | L7 | the Memory screen's map of the running system covers all 65,536 words without gaps or overlaps; live boundaries come from the machine |
 | `sources.test.ts` | 6 | L5–L8 | every symbol of every image is defined in a listed source; code + data add up to each image; addresses and sizes agree with the assembler |
 | `journey.test.ts` | 103 | education | every Journey exercise: its reference solution passes the grader, which runs it on the real engines, and the empty starting state does not; typical wrong answers fail with cases that say what went wrong; the RAM of chapter 3 is the 611-NAND circuit; circuits a learner built really replace the reference chips in later exercises |
-| `journeyScreens.test.ts` | 8 | education | every glossary term is introduced in its chapter or an earlier one; every link resolves; visited and completed are counted separately; exported progress imports again and other files are refused; time estimates add up |
+| `journeyScreens.test.ts` | 9 | education | every glossary term is introduced in its chapter or an earlier one; every link resolves; visited and completed are counted separately; exported progress imports again and other files are refused; merging with the autosave file keeps both sides and does not undo a reset; time estimates add up |
 | `docs.test.ts` | 12 | docs | the tables in these documents (instruction forms and cycle counts, conditions, ports, memory map, vectors, NAND counts per chip, system calls, shell commands, programs, keywords, targets) are generated from the code and must match it |
 | `mutation.test.ts` | 12 | all | fault injection in process (below) |
 
@@ -129,6 +129,10 @@ Chromium:
 - a Journey exercise fails, then passes, and the attempt count, the result
   and the learner's answer survive a reload; the chapter shows as visited;
 - Journey progress is exported to a file, cleared, and imported again;
+- progress is written to a chosen file by itself and restored from it after
+  the browser's copy is cleared (the system file dialogs are replaced by a file
+  in the browser's private storage, so the dialogs and permission prompts
+  themselves are not tested);
 - at a width of 760 pixels the main screens do not scroll sideways.
 
 `e2e/speed.e2e.ts` runs the self-check in the page, checks that the 8 MHz
@@ -156,7 +160,7 @@ switches, wiring a gate, typing words, code and shell commands), the others
 with the button that inserts the answer. It writes
 [results/journey.md](results/journey.md).
 
-The last run of all four files passed 23 tests (9 + 1 + 12 + 1).
+The last run of all four files passed 24 tests (10 + 1 + 12 + 1).
 
 `npm run soak -- 60` (`scripts/soak.mjs`) is not part of the test run. It
 measures load time, game frame rate and memory, and keeps one virtual

@@ -31,6 +31,8 @@ export interface JourneyState {
   last?: { chapter: number; at: number };
   /** 처음 연 때. */
   started?: number;
+  /** 모두 지우거나 파일에서 가져온 때. 이보다 앞선 기록은 합칠 때 버립니다. */
+  resetAt?: number;
 }
 
 const KEY = 'fz.journey.v1';
@@ -78,7 +80,7 @@ export function update(f: (s: JourneyState) => JourneyState): void {
   for (const l of listeners) l();
 }
 
-function subscribe(l: () => void): () => void {
+export function subscribe(l: () => void): () => void {
   listeners.add(l);
   const onStorage = (e: StorageEvent) => {
     if (e.key === KEY) {
@@ -151,11 +153,44 @@ export const exportJourney = (): string => JSON.stringify(state, null, 2);
 
 /** 지금의 진행 상황을 파일에서 읽은 것으로 바꾼다. */
 export function importJourney(next: JourneyState): void {
-  update(() => next);
+  update(() => ({ ...next, resetAt: Date.now() }));
+}
+
+function mergeEx(a: ExState, b: ExState): ExState {
+  const [main, other] = b.attempts > a.attempts ? [b, a] : [a, b];
+  const out: ExState = { ...main, hints: Math.max(a.hints, b.hints) };
+  if (a.solutionShown || b.solutionShown) out.solutionShown = true;
+  if (a.passed || b.passed) {
+    out.passed = true;
+    out.passedAt = Math.min(a.passedAt ?? Infinity, b.passedAt ?? Infinity);
+    out.passedWork = main.passedWork ?? other.passedWork;
+  }
+  return out;
+}
+
+/**
+ * 두 기록(이 브라우저, 자동 저장 파일)을 합친다. 한쪽에서 통과했거나 본 것은 남는다.
+ * honourReset이면, 다른 쪽에서 모두 지운 뒤의 기록이 그보다 앞선 기록을 대신한다.
+ */
+export function mergeJourney(mine: JourneyState, theirs: JourneyState, honourReset: boolean): JourneyState {
+  const r1 = mine.resetAt ?? 0;
+  const r2 = theirs.resetAt ?? 0;
+  if (honourReset && r1 !== r2) return r1 > r2 ? mine : theirs;
+  const seen = { ...theirs.seen };
+  for (const [k, t] of Object.entries(mine.seen)) seen[k] = Math.min(t, seen[k] ?? Infinity);
+  const ex = { ...theirs.ex };
+  for (const [k, e] of Object.entries(mine.ex)) ex[k] = ex[k] ? mergeEx(e, ex[k]) : e;
+  const out: JourneyState = { ...theirs, ...mine, depth: mine.started ? mine.depth : theirs.depth, seen, ex };
+  const last = (mine.last?.at ?? 0) >= (theirs.last?.at ?? 0) ? mine.last : theirs.last;
+  if (last) out.last = last;
+  const started = Math.min(mine.started ?? Infinity, theirs.started ?? Infinity);
+  if (started !== Infinity) out.started = started;
+  if (r1 || r2) out.resetAt = Math.max(r1, r2);
+  return out;
 }
 
 export function resetAll(): void {
-  update(() => fresh());
+  update(() => ({ ...fresh(), resetAt: Date.now() }));
 }
 
 // ── 읽기 ─────────────────────────────────────────────────────────
